@@ -1,0 +1,27 @@
+# Personal design history and local account context (never publish)
+/.private/
+/CONTEXT.md
+/docs/PLAN.md
+/docs/REVIEW_BRIEF.md
+/references/
+/assets/concepts/
+# Runtime data and local exports
+/data/
+/backups/
+/artifacts/
+*.sqlite*
+*.db
+*.log
+*.env
+.env*
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+node_modules/
+/work/
+
+# Save exports
+emberbound-*.json
+before-restore-*.json
+daily-*.json
