@@ -150,7 +150,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         return payload
 
     def _static(self, path):
-        if path in ("/", "/index.html", "/app.js", "/styles.css"):
+        if path in ("/favicon.ico", "/apple-touch-icon.png"):
+            name = "assets" + path
+        elif path in ("/", "/index.html", "/app.js", "/styles.css"):
             name = "index.html" if path == "/" else path[1:]
         elif path.startswith("/assets/"):
             parts = path[1:].split("/")
@@ -164,7 +166,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         file_path = (self.server.web_dir / name).resolve()
         if not file_path.is_relative_to(self.server.web_dir) or not file_path.is_file():
             raise RequestError(404, "Page not found.")
-        mime_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+        icon_types = {".ico": "image/x-icon", ".png": "image/png", ".svg": "image/svg+xml"}
+        mime_type = icon_types.get(file_path.suffix.lower()) or mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
         if mime_type.startswith("text/"):
             mime_type += "; charset=utf-8"
         self._send(200, file_path.read_bytes(), mime_type)

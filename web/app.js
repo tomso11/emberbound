@@ -490,7 +490,7 @@ function render(moveFocus = false) {
   if (!state || !catalog) return;
   view.innerHTML = ({today: presentToday, hero: presentHero, expedition: presentExpedition, hearth: presentHearth, chronicle: presentChronicle})[page]();
   document.querySelector('#game-version').textContent = state.rules_version ? 'Rules ' + state.rules_version : '';
-  document.title = labels[page][0] + ' · Emberbound';
+  document.title = 'Emberbound';
   if (moveFocus) view.querySelector('h1')?.focus({preventScroll: true});
 }
 
