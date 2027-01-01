@@ -25,3 +25,7 @@ node_modules/
 emberbound-*.json
 before-restore-*.json
 daily-*.json
+
+# Local browser and Cloudflare Worker caches
+.playwright-mcp/
+.wrangler/

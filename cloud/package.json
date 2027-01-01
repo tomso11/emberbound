@@ -1,0 +1,6 @@
+{
+  "name": "emberbound-worker",
+  "private": true,
+  "engines": {"node": ">=22"},
+  "devDependencies": {"wrangler": "4.127.1"}
+}

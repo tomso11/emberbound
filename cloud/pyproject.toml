@@ -1,0 +1,8 @@
+[project]
+name = "emberbound-worker"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = ["tzdata==2026.2"]
+
+[dependency-groups]
+dev = ["workers-py==1.17.10"]
