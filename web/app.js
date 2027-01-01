@@ -5,6 +5,7 @@ const notice = document.querySelector('#notice');
 const connection = document.querySelector('#connection');
 const confirmDialog = document.querySelector('#confirm-dialog');
 const replayDialog = document.querySelector('#replay-dialog');
+const postponeDialog = document.querySelector('#postpone-dialog');
 
 const pages = ['today', 'hero', 'expedition', 'hearth', 'chronicle'];
 const slots = {weapon: 'sword', guard: 'shield', focus: 'lantern', coat: 'coat', charm: 'gem'};
@@ -17,8 +18,17 @@ let routeSelection = 'combat';
 let tabFilter = 'all';
 let busy = false;
 let noticeTimer;
-let lastCommand;
-let draft = {text: '', template_id: '', tier: '', id: '', preview: null};
+const pendingCommands = new Map();
+let providers = [];
+let draft = {text: '', provider: 'local', model: '', rows: null, saving: null};
+let review = null;
+let exampleEdit = null;
+let showExamples = false;
+let commitmentDraft = {description: '', title: '', deadline: '', stake: '1', notes: [], open: false};
+let postponing = null;
+let saveRevision;
+let displayedRevision;
+let hosted = false;
 let replayFrames = [];
 let replayIndex = 0;
 
@@ -34,8 +44,9 @@ function escape(value = '') {
   return String(value ?? '').replace(/[&<>"']/g, char => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[char]));
 }
 
-function icon(name, css = '') {
-  return `<svg class="icon ${css}" aria-hidden="true"><use href="#${name}"/></svg>`;
+function icon(name) {
+  const sprite = ['compass', 'hearth', 'book', 'satchel'].includes(name) ? '/assets/insignia.svg' : '';
+  return `<svg class="icon" aria-hidden="true"><use href="${sprite}#${name}"/></svg>`;
 }
 
 function title(value) {
@@ -73,8 +84,9 @@ function button(action, text, {className = 'ghost', id = '', disabled = false, s
   return `<button type="button" class="button ${className}" data-action="${action}"${id ? ` data-id="${escape(id)}"` : ''}${disabled ? ' disabled' : ''}>${svg ? icon(svg) : ''}${escape(text)}</button>`;
 }
 
-function panel(label, content, {id = '', action = '', caption = '', style = ''} = {}) {
-  return `<section class="panel ${style}"${id ? ` id="${id}"` : ''}><header class="panel-header"><div><h2>${label}</h2>${caption ? `<p>${caption}</p>` : ''}</div>${action}</header>${content}</section>`;
+function panel(label, content, {id = '', action = '', caption = '', style = '', mark = ''} = {}) {
+  const emblem = mark ? `<svg class="insignia" aria-hidden="true"><use href="/assets/insignia.svg#${mark}"/></svg>` : '';
+  return `<section class="panel ${style}"${id ? ` id="${id}"` : ''}><header class="panel-header"><div><h2>${emblem}${label}</h2>${caption ? `<p>${caption}</p>` : ''}</div>${action}</header>${content}</section>`;
 }
 
 function empty(svg, headline, description, action = '') {
@@ -127,29 +139,32 @@ function pageHead(titleText, note, eyebrow = labels[page][0], action = '') {
 function presentToday() {
   const hero = state.hero;
   const active = activeExpedition();
-  const pending = pendingReports();
+  const other = activities().filter(item => item.template_id === 'other');
+  const pending = pendingReports().filter(item => item.template_id !== 'other');
   const reportTotal = activities().filter(item => item.status === 'confirmed').length;
   return `
-    <header class="today-top"><div class="eyebrow">${icon('sun')} ${escape(dayLabel(state.game_day))}</div><a href="#chronicle" class="quiet-link"><span class="led"></span>Local save</a></header>
     <section class="welcome">
       <div class="welcome-copy">
-        <p class="eyebrow">${icon('spark')} Mosswake Waystation</p>
+        <p class="eyebrow">${icon('pin')} Mosswake Waystation</p>
         <h1 tabindex="-1">The hearth<br> awaits.</h1>
         <p>Small deeds kindle the ember. Carry it into the wilds of Mosswake.</p>
-        ${link('expedition', active ? 'Return to the trail' : 'Explore Mosswake')}
+        <a href="#expedition" class="button primary">${active ? 'Return to the trail' : 'Explore Mosswake'} ${icon('arrow')}</a>
       </div>
-      <div class="welcome-frame">${heroArt()}</div>
-      <a href="#hero" class="hero-caption"><span class="portrait-seal">${icon('flame')}</span><span><strong>${escape(hero.name)}</strong><small>Level ${fmt(hero.level)} · d${escape(hero.power_die)}</small></span>${icon('arrow')}</a>
+      <div class="welcome-frame">
+        ${heroArt()}
+        <a href="#hero" class="hero-caption"><strong>${escape(hero.name)}</strong><small>Level ${fmt(hero.level)} · d${escape(hero.power_die)}</small>${icon('arrow')}</a>
+      </div>
     </section>
-    <div class="vitals" aria-label="Game progress">
-      <div class="vital"><span class="vital-icon gold">${icon('supply')}</span><div><span>Supplies</span><strong>${fmt(supplies())}</strong></div><small>${fmt(state.supply_progress)} / 40 XP<br>to next supply</small></div>
-      <div class="vital"><span class="vital-icon moss">${icon('leaf')}</span><div><span>Training XP</span><strong>${fmt(state.training_xp)}</strong></div><small>${reportTotal} confirmed<br>${reportTotal === 1 ? 'report' : 'reports'}</small></div>
-      <div class="vital"><span class="vital-icon ember">${icon('flame')}</span><div><span>Strain</span><strong>${fmt(state.strain)} <small>/ 10</small></strong></div><small>${state.strain >= 10 ? 'Travel blocked' : state.strain < 3 ? 'Normal conditions' : 'Elevated danger'}</small></div>
-    </div>
+    <section class="vitals" aria-label="Game progress">
+      <div class="vital"><span class="resource pack" aria-hidden="true"></span><div><h2>Supplies <strong>${fmt(supplies())}</strong></h2><small>${fmt(state.supply_progress)} / 40 XP to next supply</small></div></div>
+      <div class="vital"><span class="resource acorn" aria-hidden="true"></span><div><h2>Training XP <strong>${fmt(state.training_xp)}</strong></h2><small>${reportTotal} confirmed ${reportTotal === 1 ? 'report' : 'reports'}</small></div></div>
+      <div class="vital"><span class="resource fire" aria-hidden="true"></span><div><h2>Strain <strong>${fmt(state.strain)} <small>/ 10</small></strong></h2><small>${state.strain >= 10 ? 'Travel blocked' : state.strain < 3 ? 'Normal conditions' : 'Elevated danger'}</small></div></div>
+    </section>
     <div class="columns today-columns">
       <div class="stack">
         ${reportPanel()}
         ${pending.length ? pendingPanel(pending) : ''}
+        ${otherPanel(other)}
         ${recentPanel()}
       </div>
       <div class="stack">
@@ -159,24 +174,75 @@ function presentToday() {
     </div>`;
 }
 
+function categoryOptions(value, includeOther = true) {
+  return templates().filter(item => includeOther || item.id !== 'other').map(item =>
+    `<option value="${escape(item.id)}"${value === item.id ? ' selected' : ''}>${escape(item.name)}</option>`).join('');
+}
+
+function tierOptions(value, includeUnknown = true) {
+  return (includeUnknown ? '<option value="">Needs review</option>' : '') + Object.entries(catalog.tiers || {}).map(([name, xp]) =>
+    `<option value="${name}"${value === name ? ' selected' : ''}>${escape(title(name))} · ${escape(xp)} XP</option>`).join('');
+}
+
+function activityFields(entry) {
+  return `<label>Activity<input name="text" type="text" maxlength="2000" value="${escape(entry.text)}" required></label>
+    <div class="form-grid">
+      <label>Category<select name="template_id">${categoryOptions(entry.template_id || 'other')}</select></label>
+      <label>Effort<select name="tier">${tierOptions(entry.tier)}</select></label>
+    </div>
+    <label class="checkline"><input name="save_example" type="checkbox"${entry.save_example ? ' checked' : ''}> Save these labels as a classification example</label>`;
+}
+
 function reportPanel() {
-  const preview = draft.preview;
-  const confirmed = preview?.status === 'confirmed';
-  const previewText = confirmed
-    ? `<div class="preview-values"><strong>+${fmt(preview.xp)} Training XP</strong><span>+${fmt(preview.xp / 2)} Growth XP</span></div><div class="tags">${Object.entries(preview.allocation || {}).filter(([, value]) => value).map(([attr, value]) => tag(title(attr) + ' +' + fmt(value))).join('')}</div>`
-    : `<p>${escape(preview?.reason || 'Choose an activity and an effort tier, then preview again.')}</p>`;
-  return panel('Activity report', `
+  const provider = providers.find(item => item.id === draft.provider);
+  return panel('Daily activities', `
     <form id="report-form">
-      ${draft.id ? `<div class="inline-banner">Reviewing an imported report ${button('cancel-report', 'Cancel review', {className: 'small ghost'})}</div>` : ''}
-      <label for="report-text" class="sr-only">What did you do?</label>
-      <textarea id="report-text" name="text" required rows="3" maxlength="2000" placeholder="Describe one activity you completed.">${escape(draft.text)}</textarea>
-      <div class="form-grid">
-        <label for="template-options">Activity<select id="template-options" name="template_id"><option value="">Detect from report</option>${templates().map(item => `<option value="${escape(item.id)}"${draft.template_id === item.id ? ' selected' : ''}>${escape(item.name)}</option>`).join('')}</select></label>
-        <label for="tier-options">Effort<select id="tier-options" name="tier"><option value="">Use suggested tier</option>${Object.entries(catalog.tiers || {}).map(([name, xp]) => `<option value="${escape(name)}"${draft.tier === name ? ' selected' : ''}>${escape(title(name))} · ${escape(xp)} XP</option>`).join('')}</select></label>
-      </div>
-      <div class="preview" id="report-preview" ${preview ? '' : 'hidden'} aria-live="polite">${preview ? previewText : ''}</div>
-      <div class="actions report-actions"><button type="submit" class="button primary">${icon('quill')} Preview report</button>${confirmed ? button('record-report', 'Confirm award', {className: 'gold-button', svg: 'check'}) : ''}</div>
-    </form>`, {id: 'report-panel', caption: 'Record an activity to earn permanent training.'});
+      <fieldset ${draft.saving || draft.rows ? 'disabled' : ''}>
+        <label for="report-text">One activity per line</label>
+        <textarea id="report-text" name="text" required rows="5" maxlength="81920" placeholder="Read a chapter&#10;Went for a walk">${escape(draft.text)}</textarea>
+        <div class="form-grid">
+          <label>Classifier<select name="provider">${providers.map(item => `<option value="${escape(item.id)}"${draft.provider === item.id ? ' selected' : ''}>${escape(item.name)}${item.configured ? '' : ' · setup needed'}</option>`).join('')}</select></label>
+          ${provider?.id && provider.id !== 'local' ? `<label>Model<input name="model" type="text" value="${escape(draft.model)}" maxlength="150" placeholder="${escape(provider.model || 'Model ID')}"${provider.model ? '' : ' required'}></label>` : ''}
+        </div>
+        <p class="muted">${provider?.id && provider.id !== 'local' ? `Destination ${escape(provider.destination)}. ${provider.configured ? 'API key configured.' : 'Server setup needed.'} Preview sends these activities and your saved examples.` : 'Local preview stays on this server.'}</p>
+        <button type="submit" class="button primary"${provider?.configured === false ? ' disabled' : ''}>${icon('quill')} Preview activities</button>
+      </fieldset>
+    </form>
+    ${draft.rows ? `<form id="batch-form">
+      <fieldset ${draft.saving ? 'disabled' : ''}>
+        ${draft.rows.map((entry, index) => `<fieldset class="activity-review" data-row="${index}"><legend>Activity ${index + 1}</legend>${activityFields(entry)}${entry.reason ? `<p class="muted">${escape(entry.reason)}</p>` : ''}</fieldset>`).join('')}
+      </fieldset>
+      <div class="actions"><button class="button gold-button" type="submit">${draft.saving ? 'Retry save' : 'Save reviewed activities'}</button>${draft.saving ? '' : button('edit-activity-lines', 'Edit original lines')}</div>
+      ${draft.saving ? '<p class="muted">The save response was interrupted. Retry this batch to check the result safely.</p>' : ''}
+    </form>` : ''}
+    ${review ? `<form id="activity-review-form"><fieldset class="activity-review"><legend>Reassign saved activity</legend>${activityFields(review)}</fieldset><div class="actions"><button class="button primary" type="submit">Save review</button>${button('cancel-report', 'Cancel review')}</div></form>` : ''}
+    ${examplesPanel()}`, {id: 'report-panel', mark: 'quill'});
+}
+
+function examplesPanel() {
+  const examples = state.activity_examples || [];
+  return `<details id="classification-examples" class="disclosure"${showExamples || exampleEdit ? ' open' : ''}>
+    <summary>Classification examples (${examples.length})</summary>
+    ${examples.length ? `<div class="list">${examples.map(entry => `<div class="list-row"><div class="row-grow"><strong>${escape(entry.text)}</strong><p>${escape(templates().find(item => item.id === entry.template_id)?.name || entry.template_id)} · ${escape(title(entry.tier))}</p></div><div class="actions">${button('edit-example', 'Edit', {id: entry.id, className: 'small ghost'})}${button('remove-example', 'Remove', {id: entry.id, className: 'small ghost'})}</div></div>`).join('')}</div>` : '<p class="muted">Add a few examples of how you label activities and effort.</p>'}
+    ${exampleEdit ? `<form id="activity-example-form">
+      <label>Example activity<input type="text" name="text" maxlength="2000" value="${escape(exampleEdit.text)}" required></label>
+      <div class="form-grid"><label>Category<select name="template_id">${categoryOptions(exampleEdit.template_id)}</select></label><label>Effort<select name="tier">${tierOptions(exampleEdit.tier)}</select></label></div>
+      <div class="actions"><button class="button primary small" type="submit">Save example</button>${button('cancel-example', 'Cancel', {className: 'small ghost'})}</div>
+    </form>` : button('add-example', 'Add example', {className: 'small ghost'})}
+  </details>`;
+}
+
+function otherPanel(entries) {
+  return panel('Other activity review', `
+    ${entries.length ? `<div class="list">${entries.map(entry => `<div class="list-row"><div class="row-grow"><strong>${escape(entry.text)}</strong><p>${escape(when(entry.occurred_at))} · ${escape(entry.tier ? title(entry.tier) : 'Effort needs review')} · 0 XP</p></div>${button('review-report', 'Reassign', {id: entry.id, className: 'small ghost'})}</div>`).join('')}</div>` : '<p class="muted">Activities saved as Other appear here.</p>'}
+    <details id="add-category" class="disclosure">
+      <summary>Add activity category</summary>
+      <form id="category-form">
+        <label>Category name<input name="name" type="text" maxlength="60" required></label>
+        <div class="form-grid"><label>Trains<select name="attribute">${Object.keys(attrIcons).map(attr => `<option value="${attr}">${title(attr)}</option>`).join('')}</select></label><label>Default effort<select name="default_tier">${tierOptions('standard', false)}</select></label></div>
+        <button type="submit" class="button primary small">Add category</button>
+      </form>
+    </details>`, {mark: 'leaf'});
 }
 
 function pendingPanel(entries) {
@@ -193,7 +259,35 @@ function activityRow(entry) {
 
 function recentPanel() {
   const recent = activities().slice(-3).reverse();
-  return panel('Recent activity', recent.length ? `<div class="list">${recent.map(activityRow).join('')}</div>` : empty('quill', 'Nothing recorded yet', 'Your confirmed activity will appear here.'), {action: link('chronicle', 'Chronicle')});
+  return panel('Recent activity', recent.length ? `<div class="list">${recent.map(activityRow).join('')}</div>` : empty('quill', 'Nothing recorded yet', 'Your confirmed activity will appear here.'), {mark: 'book', action: link('chronicle', 'Chronicle')});
+}
+
+function exactDeadline(value) {
+  return when(value, {weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: state.settings.timezone});
+}
+
+function localDateLabel(value) {
+  return value ? when(value + 'Z', {weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC'}) : 'Choose a date and time.';
+}
+
+function dueCommitments() {
+  const due = commitments().filter(entry => entry.due).sort((a, b) => Date.parse(a.deadline) - Date.parse(b.deadline));
+  if (!due.length) return '';
+  return panel('Did you complete this?', `<div class="list">${due.map(entry => `
+    <div class="list-row due-row"><div class="row-grow"><strong>${escape(entry.title)}</strong><p>${escape(exactDeadline(entry.deadline))} · Game day ${escape(dayLabel(entry.day))}</p></div>
+    <div class="actions">
+      ${button('commitment-completed', 'Completed', {id: entry.id, className: 'small primary'})}
+      ${button('commitment-missed', 'Not completed', {id: entry.id, className: 'small ghost'})}
+      ${entry.can_postpone ? button('postpone', 'Postpone', {id: entry.id, className: 'small ghost'}) : ''}
+    </div></div>`).join('')}</div>`, {style: 'due-panel', mark: 'scroll'});
+}
+
+function renderDue() {
+  const region = document.querySelector('#commitment-due');
+  const content = dueCommitments();
+  if (region.renderedContent === content) return;
+  region.innerHTML = content;
+  region.renderedContent = content;
 }
 
 function commitmentPanel() {
@@ -205,19 +299,25 @@ function commitmentPanel() {
   return panel('Commitments', `
     ${reconciliations.length ? `<div class="inline-banner warning">${icon('clock')}<div><strong>Reconciliation due</strong><p>${reconciliations.map(item => escape(dayLabel(item.day))).join(', ')}. Review outstanding outcomes before travel resumes.</p></div></div>` : ''}
     ${ordered.length ? `<div class="list commitments-list">${ordered.map(commitmentRow).join('')}</div>` : empty('clock', 'No commitments yet', 'Add a promise with a deadline and stake.')}
-    <details id="add-commitment" class="disclosure">
+    <details id="add-commitment" class="disclosure"${commitmentDraft.open ? ' open' : ''}>
       <summary>${icon('plus')} Add commitment</summary>
+      <form id="commitment-description">
+        <label>Describe your commitment<input name="description" type="text" maxlength="1000" required value="${escape(commitmentDraft.description)}" placeholder="Finish the proposal next Friday at 5 pm"></label>
+        <button class="button ghost small" type="submit">Interpret description</button>
+      </form>
       <form id="commitment-form">
-        <label>What will you complete?<input name="title" type="text" maxlength="180" required placeholder="E.g. Read for 20 minutes"></label>
+        ${commitmentDraft.notes.length ? `<ul class="commitment-notes">${commitmentDraft.notes.map(note => `<li>${escape(note)}</li>`).join('')}</ul>` : ''}
+        <label>What will you complete?<input name="title" type="text" maxlength="300" required value="${escape(commitmentDraft.title)}"></label>
         <div class="form-grid">
-          <label>Deadline<input name="deadline" type="datetime-local" required></label>
-          <label>Stake<select name="stake"><option value="1">1 · Minor</option><option value="2">2 · Important</option><option value="3">3 · Major</option></select></label>
+          <label>Deadline (${escape(state.settings.timezone)})<input name="deadline" type="datetime-local" step="1" required value="${escape(commitmentDraft.deadline)}"></label>
+          <label>Stake<select name="stake" required><option value="">Choose stake</option>${['Minor', 'Important', 'Major'].map((label, index) => `<option value="${index + 1}"${Number(commitmentDraft.stake) === index + 1 ? ' selected' : ''}>${index + 1} · ${label}</option>`).join('')}</select></label>
         </div>
+        <p class="muted" id="commitment-date-review">${escape(localDateLabel(commitmentDraft.deadline))} Game day changes at 4 a.m.</p>
         <button class="button primary small" type="submit">Save commitment</button>
       </form>
     </details>
     ${all.length ? `<div class="actions settle-actions">${button('settle', next ? 'Settle ' + when(next, {month: 'short', day: 'numeric'}) : 'Settle the day', {id: next || '', className: 'small ghost'})}${next && next === state.game_day ? button('early-settle', 'Close day early', {id: next, className: 'small ghost'}) : ''}</div>` : ''}
-    `, {caption: 'Only explicit promises affect Strain.'});
+    `, {mark: 'scroll', caption: 'Only explicit promises affect Strain.'});
 }
 
 function commitmentRow(entry) {
@@ -225,9 +325,11 @@ function commitmentRow(entry) {
   const settled = entry.settled || entry.settled_day;
   const day = entry.day || entry.game_day || entry.deadline_day;
   const reconciling = (state.reconciliation || []).some(item => item.commitment_ids?.includes(entry.id));
-  const grace = entry.grace_expires_at ? ' · Grace until ' + when(entry.grace_expires_at) : '';
-  return `<div class="commitment-row"><div><strong>${escape(entry.title)}</strong><p>${escape(when(entry.deadline) + ' · Stake ' + entry.stake + (status === 'unknown' ? grace : ''))}</p></div>
+  const grace = entry.grace_expires_at && entry.due ? ' · Grace until ' + when(entry.grace_expires_at) : '';
+  return `<div class="commitment-row"><div><strong>${escape(entry.title)}</strong><p>${escape(exactDeadline(entry.deadline) + ' · Stake ' + entry.stake + (status === 'unknown' ? grace : ''))}</p></div>
     <form class="commitment-outcome" data-id="${escape(entry.id)}"><label><span class="sr-only">Outcome for ${escape(entry.title)}</span><select name="status"><option value="">${escape(statusLabels[status] || title(status))}${settled ? ' · Settled' : ''}</option>${['completed', 'missed', 'neutral', 'unknown'].filter(value => value !== status).map(value => `<option value="${value}">${statusLabels[value]}</option>`).join('')}</select></label><button class="button small ghost" type="submit">Save</button></form>
+    ${entry.can_postpone ? button('postpone', 'Postpone', {id: entry.id, className: 'small ghost'}) : ''}
+    ${entry.reschedule_history?.length ? `<details class="deadline-history"><summary>Deadline history</summary><ul><li>Original deadline ${escape(exactDeadline(entry.original_deadline))}</li>${entry.reschedule_history.map(change => `<li>Moved to ${escape(exactDeadline(change.to_deadline))} on ${escape(exactDeadline(change.at))}</li>`).join('')}</ul></details>` : ''}
     ${reconciling && day ? `<p class="muted">Ready for reconciliation · ${escape(dayLabel(day))}</p>` : ''}</div>`;
 }
 
@@ -237,7 +339,7 @@ function todayTrail() {
   return panel('The road ahead', `<div class="trail-summary">
     <span class="empty-icon">${icon('compass')}</span><div><strong>${escape(expedition ? next?.name || 'Mosswake trail' : 'Mosswake')}</strong>
     <p>${escape(state.travel?.reason || (expedition ? 'Your expedition is underway.' : 'A forest trail with a banking camp at its heart.'))}</p></div>
-    </div>${link('expedition', expedition ? 'Open expedition' : 'Choose your route')}`, {style: 'trail-panel'});
+    </div>${link('expedition', expedition ? 'Open expedition' : 'Choose your route')}`, {mark: 'trail', style: 'trail-panel'});
 }
 
 function presentHero() {
@@ -252,14 +354,14 @@ function presentHero() {
       ${panel('Field loadout', Object.keys(slots).map(slot => {
         const item = equippedItem(slot);
         return `<div class="loadout-row">${gearArt(item, slot)}<div><p class="eyebrow">${title(slot)}</p><strong>${escape(item?.name || 'Empty slot')}</strong></div>${item && item.id === state.heirloom_id ? tag('Heirloom', 'gold') : item ? tag('Equipped') : ''}</div>`;
-      }).join(''), {action: link('hearth', 'Manage gear')})}
+      }).join(''), {mark: 'satchel', action: link('hearth', 'Manage gear')})}
     </div><div class="stack">
-      ${panel('Growth', `<div class="meter-line"><strong>Level ${fmt(hero.level)}</strong><span>${fmt(hero.growth_progress ?? hero.growth_xp)} / ${fmt(hero.growth_next)} XP</span></div>${meter(hero.growth_progress ?? hero.growth_xp, hero.growth_next, 'Hero growth')}<div class="hero-substats"><div>${icon('heart')}<span>Health</span><strong>${fmt(hero.hp)} / ${fmt(hero.max_hp)}</strong></div><div>${icon('spark')}<span>Power die</span><strong>d${escape(hero.power_die)}</strong></div></div>${state.wound?.remaining ? `<p class="inline-banner warning">Wounded · ${fmt(state.wound.remaining)} victorious encounters to recover.</p>` : ''}`)}
-      ${panel('Attributes', Object.entries(hero.attributes || {}).map(([key, value]) => `<div class="attribute"><span class="vital-icon moss">${icon(attrIcons[key] || 'spark')}</span><div><div class="meter-line"><strong>${escape(title(key))}</strong><span>${fmt(value.progress)} / ${fmt(value.next)} XP</span></div>${meter(value.progress, value.next, title(key) + ' XP', 'green')}</div><div class="attribute-rank">Rank ${fmt(value.rank)}<strong>${+value.modifier >= 0 ? '+' : ''}${fmt(value.modifier)}</strong></div></div>`).join(''))}
+      ${panel('Growth', `<div class="meter-line"><strong>Level ${fmt(hero.level)}</strong><span>${fmt(hero.growth_progress ?? hero.growth_xp)} / ${fmt(hero.growth_next)} XP</span></div>${meter(hero.growth_progress ?? hero.growth_xp, hero.growth_next, 'Hero growth')}<div class="hero-substats"><div>${icon('heart')}<span>Health</span><strong>${fmt(hero.hp)} / ${fmt(hero.max_hp)}</strong></div><div>${icon('spark')}<span>Power die</span><strong>d${escape(hero.power_die)}</strong></div></div>${state.wound?.remaining ? `<p class="inline-banner warning">Wounded · ${fmt(state.wound.remaining)} victorious encounters to recover.</p>` : ''}`, {mark: 'hero'})}
+      ${panel('Attributes', Object.entries(hero.attributes || {}).map(([key, value]) => `<div class="attribute"><span class="vital-icon moss">${icon(attrIcons[key] || 'spark')}</span><div><div class="meter-line"><strong>${escape(title(key))}</strong><span>${fmt(value.progress)} / ${fmt(value.next)} XP</span></div>${meter(value.progress, value.next, title(key) + ' XP', 'green')}</div><div class="attribute-rank">Rank ${fmt(value.rank)}<strong>${+value.modifier >= 0 ? '+' : ''}${fmt(value.modifier)}</strong></div></div>`).join(''), {mark: 'stars'})}
       ${(catalog.lineages || []).length ? panel('Lineages', `<div class="list">${(catalog.lineages || []).map(item => {
         const eligible = Array.isArray(unlocked) ? unlocked.includes(item.id) : item.eligible !== false;
         return `<div class="list-row"><div><strong>${escape(item.name)}</strong><p>${escape(item.description || (item.attributes || []).map(title).join(' · '))}</p></div>${hero.lineage === item.id ? tag('Selected', 'gold') : button('lineage', eligible ? 'Choose' : 'Locked', {id: item.id, className: 'small ghost', disabled: !eligible || Boolean(activeExpedition())})}</div>`;
-      }).join('')}</div>`) : ''}
+      }).join('')}</div>`, {mark: 'scroll'}) : ''}
     </div></div>`;
 }
 
@@ -284,8 +386,8 @@ function presentExpedition() {
             ? `<div class="actions">${button('advance', 'Advance one node', {className: 'primary', svg: 'arrow', disabled: !canAdvance})}${button('retreat', 'Retreat')}</div>`
             : `<div class="actions">${button('depart', 'Depart for Mosswake', {className: 'primary', svg: 'compass', id: route?.id, disabled: !route || state.strain >= 10 || (travel.blocked && Boolean(travel.reason)) || supplies() < 1})}</div>`}
           ${travel.reason ? `<p class="route-description muted">${escape(travel.reason)}</p>` : ''}
-          `, {caption: active ? 'Encounters resolve automatically and keep a replay.' : 'One supply per node. Bank your rewards at the camp.'})}
-        ${latest?.logs?.length ? panel('Encounter log', logList(latest)) : ''}
+          `, {mark: 'trail', caption: active ? 'Encounters resolve automatically and keep a replay.' : 'One supply per node. Bank your rewards at the camp.'})}
+        ${latest?.logs?.length ? panel('Encounter log', logList(latest), {mark: 'book'}) : ''}
       </div>
       <div class="stack">
         ${panel('Field status', `
@@ -297,14 +399,14 @@ function presentExpedition() {
             ${dataRow('Strain', fmt(state.strain) + ' / 10')}
             ${active ? dataRow('Unbanked Adventure XP', fmt(active.provisional_xp)) + dataRow('Unbanked loot', fmt(active.provisional_loot?.length ?? 0)) : ''}
           </dl>
-          ${meter(active?.hp ?? state.hero.hp, active?.max_hp ?? state.hero.max_hp, 'Field health', 'red')}`, {caption: 'Rewards become permanent when banked.'})}
+          ${meter(active?.hp ?? state.hero.hp, active?.max_hp ?? state.hero.max_hp, 'Field health', 'red')}`, {mark: 'light', caption: 'Rewards become permanent when banked.'})}
         ${rewardPanel()}
         ${panel('Travel settings', `
           <form id="settings-form">
             <label class="checkbox"><input type="checkbox" name="auto_advance"${state.settings?.auto_advance ? ' checked' : ''}> Enable queued travel</label>
             <label>Strain rule<select name="strain_mode"><option value="first_hit"${state.settings?.strain_mode === 'first_hit' ? ' selected' : ''}>First landed hit</option><option value="per_hit"${state.settings?.strain_mode === 'per_hit' ? ' selected' : ''}>Every hit</option></select></label>
             <div class="actions"><button class="button small ghost" type="submit">Save settings</button>${active && state.settings?.auto_advance ? button('auto-advance', 'Run queued travel', {className: 'small ghost', disabled: !canAdvance}) : ''}</div>
-          </form>`)}
+          </form>`, {mark: 'compass'})}
       </div>
     </div>`;
 }
@@ -345,15 +447,15 @@ function presentHearth() {
       <div class="stack">
         ${panel('Inventory', `
           <div class="filter-row" role="group" aria-label="Filter equipment">${['all', ...Object.keys(slots)].map(slot => `<button type="button" class="chip" data-action="filter" data-id="${slot}" aria-pressed="${slot === tabFilter}">${title(slot)}</button>`).join('')}</div>
-          ${inventory.length ? `<div class="gear-grid">${inventory.map(item => inventoryCard(item, active)).join('')}</div>` : empty('supply', 'No gear in this slot', 'Find new equipment on the trail or craft it at the workshop.')}
-          `, {caption: active ? 'Field equipment is locked until you return.' : 'Mark one equipped item as a protected heirloom.'})}
+          ${inventory.length ? `<div class="gear-grid">${inventory.map(item => inventoryCard(item, active)).join('')}</div>` : empty('satchel', 'No gear in this slot', 'Find new equipment on the trail or craft it at the workshop.')}
+          `, {mark: 'satchel', caption: active ? 'Field equipment is locked until you return.' : 'Mark one equipped item as a protected heirloom.'})}
         ${recoverable.length ? panel('Recover starter gear', `<div class="list">${recoverable.map(item => `<div class="list-row">${gearArt(item)}<div class="row-grow"><strong>${escape(item.name)}</strong><p>Free replacement</p></div>${button('recover-starter', 'Recover', {id: item.key, className: 'small ghost', disabled: Boolean(active)})}</div>`).join('')}</div>`) : ''}
       </div>
       <div class="stack">
         ${panel('Crafting bench', `
           <dl class="key-values">${Object.entries(materials).map(([rarity, quantity]) => dataRow(title(rarity) + ' scraps', fmt(quantity))).join('')}</dl>
           ${recipes.length ? `<form id="craft-form"><label>Choose a recipe<select name="key" required><option value="">Select gear</option>${recipes.map(item => `<option value="${escape(item.key)}">${escape(item.name)} · ${escape(title(item.rarity))}</option>`).join('')}</select></label><button class="button primary small" type="submit"${active ? ' disabled' : ''}>Craft item</button></form><p class="muted crafting-note">Recipes cost five scraps of the item’s rarity.</p>` : ''}
-        `)}
+        `, {mark: 'hearth'})}
         ${rewardPanel()}
       </div>
     </div>`;
@@ -402,18 +504,18 @@ function presentChronicle() {
   const transport = monitoring?.transport || health?.monitoring?.transport;
   const history = state.history || [];
   const settlements = state.settlements || [];
-  return `${pageHead('The chronicle', 'Review your training, past expeditions, and the local save.', 'Chronicle')}
+  return `${pageHead('The chronicle', 'Review your training, past expeditions, and the save.', 'Chronicle')}
     <div class="columns"><div class="stack">
-      ${panel('Activity ledger', activities().length ? `<div class="list">${activities().slice().reverse().map(activityRow).join('')}</div>` : empty('quill', 'No activity recorded', 'Reports appear here with their training awards.', link('today', 'Record activity')))}
-      ${panel('Expeditions', records.length ? records.map(expedition => `<details class="log-disclosure"><summary>${escape(title(expedition.route_type))} · ${escape(statusLabels[expedition.status] || title(expedition.status))}</summary>${expedition.logs?.length ? logList(expedition) : '<p class="muted">No encounters recorded.</p>'}</details>`).join('') : empty('compass', 'No expeditions yet', 'The encounters you resolve can be replayed here.'))}
+      ${panel('Activity ledger', activities().length ? `<div class="list">${activities().slice().reverse().map(activityRow).join('')}</div>` : empty('quill', 'No activity recorded', 'Reports appear here with their training awards.', link('today', 'Record activity')), {mark: 'book'})}
+      ${panel('Expeditions', records.length ? records.map(expedition => `<details class="log-disclosure"><summary>${escape(title(expedition.route_type))} · ${escape(statusLabels[expedition.status] || title(expedition.status))}</summary>${expedition.logs?.length ? logList(expedition) : '<p class="muted">No encounters recorded.</p>'}</details>`).join('') : empty('compass', 'No expeditions yet', 'The encounters you resolve can be replayed here.'), {mark: 'trail'})}
       ${settlements.length ? panel('Settlements', `<div class="list">${settlements.slice().reverse().map(entry => `<div class="list-row"><div><strong>${escape(dayLabel(entry.day))}</strong><p>${escape(['Completed: ' + fmt(entry.completed?.length ?? entry.completed), 'Missed stakes: ' + fmt(entry.missed_stakes ?? entry.missed), 'Strain: ' + fmt(entry.strain_before) + ' → ' + fmt(entry.strain_after)].join(' · '))}</p></div></div>`).join('')}</div>`) : ''}
       ${history.length ? panel('Save history', `<details class="log-disclosure"><summary>View ${history.length} recorded events</summary><div class="list">${history.slice().reverse().map(historyRow).join('')}</div></details>`) : ''}
     </div><div class="stack">
       ${panel('Save management', `
         <a href="/api/export" download class="button primary">${icon('book')} Export save</a>
         <form id="import-form" class="save-form"><label>Import reports<input type="file" name="file" accept=".json,application/json" required></label><p class="muted">Choose a JSON report file with a reports array.</p><button type="submit" class="button ghost small">Import reports</button></form>
-        <form id="restore-form" class="save-form"><label>Restore a save<input type="file" name="file" accept=".json,application/json" required></label><p class="muted">Restoring replaces your current progress with the selected save.</p><button type="submit" class="button ghost small">Restore save</button></form>`)}
-      ${panel('Local health', `
+        <form id="restore-form" class="save-form"><label>Restore a save<input type="file" name="file" accept=".json,application/json" required></label><p class="muted">Restoring replaces your current progress with the selected save.</p><button type="submit" class="button ghost small">Restore save</button></form>`, {mark: 'scroll'})}
+      ${panel('Save health', `
         <dl class="key-values">
           ${dataRow('Save status', title(health?.status || 'Connected'))}
           ${dataRow('Report transport', title(transport?.status || 'Local only'))}
@@ -428,7 +530,7 @@ function presentChronicle() {
           ${dataRow('Travel delay', monitoring?.delay_reason || state.travel?.reason || '—')}
           ${dataRow('Last backup', when(monitoring?.last_backup))}
           ${dataRow('Last verified restore', when(monitoring?.last_verified_restore))}
-        </dl>${button('health', 'Refresh health', {className: 'small ghost'})}`)}
+        </dl>${button('health', 'Refresh health', {className: 'small ghost'})}`, {mark: 'crystal'})}
       </div>
     </div>`;
 }
@@ -473,12 +575,12 @@ function detailsTable(value, excluded = new Set()) {
 }
 
 function setConnection(ok) {
-  connection.innerHTML = '<span></span>' + (ok ? 'Save connected' : 'Save unavailable');
+  connection.innerHTML = '<span></span>' + (ok ? (hosted ? 'Online save' : 'Local save') : 'Save unavailable');
   connection.classList.toggle('offline', !ok);
 }
 
 function cleanDraft() {
-  draft = {text: '', template_id: '', tier: '', id: '', preview: null};
+  draft = {...draft, text: '', rows: null, saving: null};
 }
 
 function render(moveFocus = false) {
@@ -488,6 +590,11 @@ function render(moveFocus = false) {
     else node.removeAttribute('aria-current');
   });
   if (!state || !catalog) return;
+  displayedRevision = saveRevision;
+  const date = document.querySelector('#game-day');
+  date.dateTime = state.game_day;
+  date.textContent = dayLabel(state.game_day);
+  renderDue();
   view.innerHTML = ({today: presentToday, hero: presentHero, expedition: presentExpedition, hearth: presentHearth, chronicle: presentChronicle})[page]();
   document.querySelector('#game-version').textContent = state.rules_version ? 'Rules ' + state.rules_version : '';
   document.title = 'Emberbound';
@@ -500,10 +607,10 @@ async function api(path, body) {
     : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
   let response;
   try { response = await fetch('/api/' + path, options); }
-  catch { throw new Error('Could not reach the local Emberbound server. Check that it is running and try again.'); }
+  catch { throw new Error('Could not reach Emberbound. Check your connection and try again.'); }
   let data;
   try { data = await response.json(); }
-  catch { throw new Error('The local server returned an unreadable response.'); }
+  catch { throw new Error(response.redirected ? 'Reload Emberbound to renew your sign-in.' : 'Emberbound returned an unreadable response.'); }
   if (!response.ok) {
     const error = new Error(data.error || 'The server could not complete the request.');
     error.status = response.status;
@@ -516,6 +623,9 @@ function update(data) {
   state = data.state || state;
   catalog = data.catalog || catalog;
   monitoring = data.monitoring || state?.monitoring || monitoring;
+  providers = data.providers || providers;
+  saveRevision = data.revision ?? saveRevision;
+  hosted = data.hosted ?? hosted;
 }
 
 async function loadGame() {
@@ -541,8 +651,22 @@ async function run(work, trigger) {
   if (busy) return;
   busy = true;
   if (trigger) trigger.disabled = true;
-  try { await work(); }
-  catch (error) { notify(error.message, true); }
+  try {
+    showExamples = document.querySelector('#classification-examples')?.open ?? showExamples;
+    commitmentDraft.open = document.querySelector('#add-commitment')?.open ?? commitmentDraft.open;
+    await work();
+  }
+  catch (error) {
+    if (error.status === 409 && hosted) {
+      try {
+        update(await api('state'));
+        render();
+      } catch {
+        // Preserve the original conflict message if the refresh also fails.
+      }
+    }
+    notify(error.message, true);
+  }
   finally {
     busy = false;
     if (trigger?.isConnected) trigger.disabled = false;
@@ -551,14 +675,16 @@ async function run(work, trigger) {
 
 async function send(type, data = {}) {
   const fingerprint = JSON.stringify({type, ...data});
-  if (lastCommand?.fingerprint !== fingerprint) lastCommand = {fingerprint, id: crypto.randomUUID()};
+  const attempt = pendingCommands.get(fingerprint) || {id: crypto.randomUUID(), revision: displayedRevision};
+  pendingCommands.set(fingerprint, attempt);
   try {
-    const result = await api('command', {command_id: lastCommand.id, type, ...data});
-    lastCommand = null;
+    const result = await api('command', {command_id: attempt.id, type, ...data,
+      ...(attempt.revision === undefined ? {} : {expected_revision: attempt.revision})});
+    pendingCommands.delete(fingerprint);
     update(result);
     return result.result;
   } catch (error) {
-    if (error.status) lastCommand = null;
+    if (error.status >= 400 && error.status < 500) pendingCommands.delete(fingerprint);
     throw error;
   }
 }
@@ -572,42 +698,38 @@ function ask(titleText, body, label) {
   return new Promise(resolve => confirmDialog.addEventListener('close', () => resolve(confirmDialog.returnValue === 'confirm'), {once: true}));
 }
 
-function reportPayload() {
-  return {text: draft.text.trim(), ...(draft.template_id ? {template_id: draft.template_id} : {}), ...(draft.tier ? {tier: draft.tier} : {})};
-}
-
-function syncDraft() {
-  const form = document.querySelector('#report-form');
-  if (!form) return;
-  const values = new FormData(form);
-  draft.text = values.get('text');
-  draft.template_id = values.get('template_id');
-  draft.tier = values.get('tier');
-}
-
 async function handleReport() {
-  syncDraft();
-  const requested = reportPayload();
-  const data = await api('preview', requested);
-  syncDraft();
-  if (JSON.stringify(requested) !== JSON.stringify(reportPayload())) return;
-  draft.preview = data.preview;
+  const {text, provider, model} = draft;
+  const selected = providers.find(item => item.id === provider);
+  const external = provider !== 'local';
+  if (external && !await ask('Send activities for classification?', `Emberbound will send these activity lines and your locally saved examples to ${selected?.name} at ${selected?.destination}, using ${model || selected?.model}.`, 'Send and preview')) return;
+  const data = await api('classify', {text, provider, ...(model.trim() ? {model: model.trim()} : {}), confirm_destination: external});
+  if (text !== draft.text || provider !== draft.provider || model !== draft.model) return;
+  draft.rows = data.rows;
   render();
-  view.querySelector(draft.preview?.status === 'confirmed' ? '[data-action="record-report"]' : '#template-options')?.focus({preventScroll: true});
+  view.querySelector('#batch-form input')?.focus();
 }
 
-async function recordReport() {
-  if (draft.preview?.status !== 'confirmed') return;
-  const payload = {
-    ...reportPayload(),
-    template_id: draft.preview.template_id,
-    tier: draft.preview.tier,
-  };
-  if (draft.id) payload.id = draft.id;
-  const result = await send(draft.id ? 'resolve_activity' : 'record_activity', payload);
+function reviewedActivity(entry) {
+  return {text: entry.text.trim(), template_id: entry.template_id, tier: entry.tier || null, save_example: Boolean(entry.save_example)};
+}
+
+async function recordBatch() {
+  const rows = draft.saving?.rows || draft.rows.map(reviewedActivity);
+  const attempt = draft.saving || {rows, id: crypto.randomUUID(), revision: displayedRevision};
+  try {
+    const response = await api('command', {type: 'record_activities', command_id: attempt.id, rows: attempt.rows,
+      ...(attempt.revision === undefined ? {} : {expected_revision: attempt.revision})});
+    update(response);
+  } catch (error) {
+    if (!error.status || error.status >= 500) draft.saving = attempt;
+    else draft.saving = null;
+    if (draft.saving) render();
+    throw error;
+  }
   cleanDraft();
   render();
-  notify(result?.status === 'pending' ? 'Report saved for review.' : 'Training award recorded.');
+  notify(`${rows.length} ${rows.length === 1 ? 'activity' : 'activities'} saved.`);
 }
 
 async function fileObject(file) {
@@ -626,20 +748,62 @@ async function actionFor(action, id) {
     health = await api('health');
     if (health.monitoring) monitoring = health.monitoring;
     render();
-    notify('Local health refreshed.');
+    notify('Save health refreshed.');
     return;
   }
-  if (action === 'record-report') return recordReport();
+  if (action === 'edit-activity-lines') {
+    draft.rows = null;
+    render();
+    view.querySelector('#report-text')?.focus();
+    return;
+  }
   if (action === 'cancel-report') {
-    cleanDraft();
+    review = null;
     return render();
   }
   if (action === 'review-report') {
-    const entry = pendingReports().find(item => item.id === id);
+    const entry = activities().find(item => item.id === id);
     if (!entry) return;
-    draft = {text: entry.text || '', template_id: entry.template_id || '', tier: entry.tier || '', id, preview: null};
+    review = {...reviewedActivity(entry), id, template_id: entry.template_id || 'other'};
     render();
-    document.querySelector('#report-text')?.focus();
+    document.querySelector('#activity-review-form input')?.focus();
+    return;
+  }
+  if (action === 'add-example' || action === 'edit-example' || action === 'cancel-example') {
+    showExamples = true;
+    exampleEdit = action === 'add-example' ? {text: '', tier: 'standard', template_id: templates().find(item => item.id !== 'other')?.id}
+      : action === 'edit-example' ? {...(state.activity_examples || []).find(item => item.id === id)} : null;
+    render();
+    document.querySelector('#activity-example-form input')?.focus();
+    return;
+  }
+  if (action === 'remove-example') {
+    if (!await ask('Remove this example?', 'This example will be removed from future classification prompts.', 'Remove example')) return;
+    await send('delete_activity_example', {id});
+    if (exampleEdit?.id === id) exampleEdit = null;
+    render();
+    notify('Example removed.');
+    return;
+  }
+  if (action === 'postpone') {
+    const entry = commitments().find(item => item.id === id && item.can_postpone);
+    if (!entry) return;
+    postponing = {id, expected_deadline: entry.deadline};
+    document.querySelector('#postpone-current').textContent = `${entry.title} · Due ${exactDeadline(entry.deadline)}`;
+    document.querySelector('#postpone-timezone').textContent = `(${state.settings.timezone})`;
+    document.querySelector('#postpone-form').reset();
+    document.querySelector('#postpone-review').textContent = '';
+    postponeDialog.showModal();
+    document.querySelector('#postpone-form input').focus();
+    return;
+  }
+  if (action === 'cancel-postpone') return postponeDialog.close();
+  if (action === 'commitment-completed' || action === 'commitment-missed') {
+    const status = action === 'commitment-completed' ? 'completed' : 'missed';
+    if (status === 'missed' && !await ask('Mark this commitment not completed?', 'A confirmed miss adds Strain when the game day settles.', 'Mark not completed')) return;
+    await send('resolve_commitment', {id, status});
+    render();
+    notify('Outcome recorded.');
     return;
   }
   if (action === 'route' || action === 'filter') {
@@ -687,12 +851,29 @@ document.addEventListener('click', event => {
 });
 
 document.addEventListener('input', event => {
-  if (!event.target.closest('#report-form')) return;
-  syncDraft();
-  if (!draft.preview) return;
-  draft.preview = null;
-  document.querySelector('#report-preview').hidden = true;
-  document.querySelector('[data-action="record-report"]')?.remove();
+  const {target} = event;
+  if (target.closest('#report-form') && target.name !== 'provider') draft[target.name] = target.value;
+  else if (target.closest('#batch-form [data-row]')) {
+    const row = draft.rows[Number(target.closest('[data-row]').dataset.row)];
+    row[target.name] = target.type === 'checkbox' ? target.checked : target.value;
+  } else if (target.closest('#activity-review-form')) {
+    review[target.name] = target.type === 'checkbox' ? target.checked : target.value;
+  } else if (target.closest('#activity-example-form')) {
+    exampleEdit[target.name] = target.value;
+  } else if (target.closest('#commitment-description') || target.closest('#commitment-form')) {
+    commitmentDraft[target.name] = target.value;
+    if (target.name === 'deadline') document.querySelector('#commitment-date-review').textContent = `${localDateLabel(target.value)} Game day changes at 4 a.m.`;
+  } else if (target.closest('#postpone-form')) {
+    document.querySelector('#postpone-review').textContent = localDateLabel(target.value);
+  }
+});
+
+document.addEventListener('change', event => {
+  if (!event.target.matches('#report-form select[name="provider"]')) return;
+  draft.provider = event.target.value;
+  draft.model = '';
+  render();
+  document.querySelector('#report-form select[name="provider"]')?.focus();
 });
 
 document.addEventListener('submit', event => {
@@ -703,9 +884,35 @@ document.addEventListener('submit', event => {
     const fields = new FormData(form);
     let result, message;
     if (form.id === 'report-form') return handleReport();
-    if (form.id === 'commitment-form') {
-      result = await send('create_commitment', {title: fields.get('title').trim(), deadline: new Date(fields.get('deadline')).toISOString(), stake: Number(fields.get('stake'))});
+    if (form.id === 'batch-form') return recordBatch();
+    if (form.id === 'activity-review-form') {
+      result = await send('resolve_activity', {id: review.id, ...reviewedActivity(review)});
+      review = null;
+      message = 'Activity review saved.';
+    } else if (form.id === 'activity-example-form') {
+      result = await send('save_activity_example', {id: exampleEdit.id, text: fields.get('text').trim(),
+        template_id: fields.get('template_id'), tier: fields.get('tier') || null});
+      exampleEdit = null;
+      message = 'Classification example saved.';
+    } else if (form.id === 'category-form') {
+      result = await send('create_activity_category', Object.fromEntries(fields));
+      message = 'Activity category added.';
+    } else if (form.id === 'commitment-description') {
+      const description = fields.get('description');
+      const {preview} = await api('commitment-preview', {text: description});
+      if (description !== commitmentDraft.description) return;
+      commitmentDraft = {description, title: preview.title || '', deadline: preview.deadline || '', stake: preview.stake ?? '', notes: preview.needs_review || [], open: true};
+      render();
+      document.querySelector('#commitment-form input')?.focus();
+      return;
+    } else if (form.id === 'commitment-form') {
+      result = await send('create_commitment', {title: fields.get('title').trim(), deadline: fields.get('deadline'), stake: Number(fields.get('stake'))});
+      commitmentDraft = {description: '', title: '', deadline: '', stake: '1', notes: [], open: false};
       message = 'Commitment saved.';
+    } else if (form.id === 'postpone-form' && postponing) {
+      result = await send('postpone_commitment', {...postponing, deadline: fields.get('deadline')});
+      postponeDialog.close();
+      message = 'New deadline saved.';
     } else if (form.classList.contains('commitment-outcome')) {
       const status = fields.get('status');
       if (!status) return;
@@ -721,17 +928,19 @@ document.addEventListener('submit', event => {
       const imported = await fileObject(fields.get('file'));
       const body = Array.isArray(imported) ? {reports: imported} : imported;
       if (!Array.isArray(body?.reports)) throw new Error('Choose a file containing a reports array.');
-      const response = await api('import', body);
+      const response = await api('import', {...body, ...(hosted ? {expected_revision: displayedRevision} : {})});
       update(response);
       result = response.result;
       message = 'Report file processed.';
     } else if (form.id === 'restore-form') {
       const backupText = await fields.get('file').text();
-      if (!await ask('Replace your local save?', 'The selected backup will replace your current progress. A successful restore opens the imported game state.', 'Restore save')) return;
-      const response = await api('restore', {backup_json: backupText});
+      if (!await ask('Replace your save?', 'The selected backup will replace your current progress. A successful restore opens the imported game state.', 'Restore save')) return;
+      const response = await api('restore', {backup_json: backupText, ...(hosted ? {expected_revision: displayedRevision} : {})});
       update(response);
       cleanDraft();
-      lastCommand = null;
+      review = null;
+      exampleEdit = null;
+      pendingCommands.clear();
       result = response.result;
       message = 'Save restored and verified.';
     } else return;
@@ -745,4 +954,26 @@ window.addEventListener('hashchange', () => {
   render(true);
   window.scrollTo(0, 0);
 });
+postponeDialog.addEventListener('close', () => { postponing = null; });
+
+let refreshingDue = false;
+async function refreshDue() {
+  if (!state || busy || refreshingDue || document.hidden) return;
+  refreshingDue = true;
+  const previousState = state;
+  try {
+    const data = await api('state');
+    if (busy || state !== previousState) return;
+    update(data);
+    const date = document.querySelector('#game-day');
+    date.dateTime = state.game_day;
+    date.textContent = dayLabel(state.game_day);
+    renderDue();
+  } catch {
+    // The next visible poll retries without disturbing any drafts.
+  } finally { refreshingDue = false; }
+}
+
+document.addEventListener('visibilitychange', refreshDue);
+window.setInterval(refreshDue, 30_000);
 loadGame();

@@ -4,9 +4,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
+from unittest.mock import patch
 
+from emberbound import classifier
+from emberbound.commitments import preview_commitment
 from emberbound.server import BODY_LIMITS, EmberboundServer
-from emberbound.storage import Storage
+from emberbound.storage import Storage, _timestamp
 
 
 class ServerTests(unittest.TestCase):
@@ -124,6 +127,77 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(restored[0], 200)
         self.assertEqual(restored[2]["state"]["expedition"], started["expedition"])
         self.assertEqual(self.request("POST", "/api/restore", {"backup_json": "{"})[0], 400)
+
+    def test_classification_failure_and_retry_preserve_state(self):
+        payload = {"text": " Read a chapter \r\n\r\nWalked five miles\n Folded towels ", "provider": "openrouter"}
+        labeled = [{"index": 0, "template_id": "reading", "tier": "small"},
+                   {"index": 1, "template_id": "cardio", "tier": "standard"},
+                   {"index": 2, "template_id": "unknown_category", "tier": None}]
+        upstream = {"choices": [{"message": {"content": json.dumps({"rows": labeled})}}]}
+        with patch.dict("os.environ", {"OPENROUTER_API_KEY": "http-test-fake-key"}), \
+                patch.object(classifier, "_post_json", side_effect=[classifier.provider_error("openrouter", 429), upstream]) as post:
+            status, _, before = self.request("GET", "/api/state")
+            self.assertEqual(status, 200)
+            openrouter = next(option for option in before["providers"] if option["id"] == "openrouter")
+            self.assertTrue(openrouter["configured"])
+            self.assertNotIn("http-test-fake-key", json.dumps(before))
+            self.assertEqual(self.request("POST", "/api/classify", payload)[0], 400)
+            post.assert_not_called()
+            payload["confirm_destination"] = True
+            status, _, error = self.request("POST", "/api/classify", payload)
+            self.assertEqual(status, 502)
+            self.assertIn("Retry", error["error"])
+            status, _, preview = self.request("POST", "/api/classify", payload)
+            self.assertEqual(status, 200)
+            self.assertEqual(post.call_count, 2)
+        self.assertEqual(self.request("GET", "/api/state")[2]["state"]["activities"], [])
+        rows = preview["rows"]
+        self.assertEqual([row["text"] for row in rows], ["Read a chapter", "Walked five miles", "Folded towels"])
+        self.assertEqual(rows[2]["template_id"], "other")
+        reviewed = {"type": "record_activities", "command_id": "reviewed-batch",
+                    "rows": [{key: row[key] for key in ("text", "template_id", "tier")} for row in rows]}
+        first = self.request("POST", "/api/command", reviewed)
+        replay = self.request("POST", "/api/command", reviewed)
+        self.assertEqual(first[0], 200)
+        self.assertEqual(first[2]["result"], replay[2]["result"])
+        self.assertEqual(len(replay[2]["state"]["activities"]), 3)
+        self.assertEqual(replay[2]["state"]["training_xp"], 30)
+        self.assertNotIn("http-test-fake-key", json.dumps(self.request("GET", "/api/export")[2]))
+
+    def test_commitment_preview_due_postpone_and_complete(self):
+        now = "2026-12-14T17:00:00Z"
+        def timestamp(explicit=None):
+            return _timestamp(explicit or now)
+
+        with patch("emberbound.storage._timestamp", side_effect=timestamp), patch(
+            "emberbound.server.preview_commitment", side_effect=lambda text, timezone: preview_commitment(text, timezone, now),
+        ):
+            status, _, draft = self.request("POST", "/api/commitment-preview", {"text": "Finish the proposal today at 1 pm"})
+            self.assertEqual(status, 200)
+            self.assertEqual(draft["preview"]["deadline"], "2026-12-14T13:00")
+            self.assertEqual(draft["preview"]["timezone"], "America/New_York")
+            fields = {key: draft["preview"][key] for key in ("title", "deadline", "stake")}
+            status, _, created = self.request("POST", "/api/command", {"type": "create_commitment", "command_id": "fixture", **fields})
+            self.assertEqual(status, 200)
+            commitment = created["state"]["commitments"][0]
+            self.assertFalse(commitment["due"])
+            now = "2026-12-14T18:00:00Z"
+            self.assertTrue(self.request("GET", "/api/state")[2]["state"]["commitments"][0]["due"])
+            status, _, updated = self.request("POST", "/api/command", {"type": "postpone_commitment", "command_id": "later",
+                                                    "id": commitment["id"], "expected_deadline": commitment["deadline"],
+                                                    "deadline": "2026-12-15T13:00"})
+            self.assertEqual(status, 200)
+            [moved] = updated["state"]["commitments"]
+            self.assertEqual(moved["id"], commitment["id"])
+            self.assertFalse(moved["due"])
+            self.assertEqual(moved["reschedule_history"][0]["from_deadline"], commitment["deadline"])
+            now = "2026-12-15T18:00:00Z"
+            self.assertTrue(self.request("GET", "/api/state")[2]["state"]["commitments"][0]["due"])
+            status, _, completed = self.request("POST", "/api/command", {"type": "resolve_commitment", "command_id": "done",
+                                                     "id": moved["id"], "status": "completed"})
+            self.assertEqual(status, 200)
+            self.assertFalse(completed["state"]["commitments"][0]["due"])
+            self.assertEqual(completed["state"]["strain"], 0)
 
     def test_import_and_conflict(self):
         report = {

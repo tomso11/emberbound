@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
-from .server import BODY_LIMITS, _strict_object, _reject_constant, _finite_float
+from .http_input import BODY_LIMITS, parse_json
 from .storage import Storage
 
 
@@ -24,8 +24,7 @@ def ingest(store, folder):
                 content = stream.read(BODY_LIMITS["/api/import"] + 1)
             if len(content) > BODY_LIMITS["/api/import"]:
                 raise ValueError("Report file too large.")
-            payload = json.loads(content.decode("utf-8"), object_pairs_hook=_strict_object,
-                                 parse_constant=_reject_constant, parse_float=_finite_float)
+            payload = parse_json(content)
             if isinstance(payload, list):
                 payload = {"reports": payload}
             result = store.import_reports(payload)["result"]

@@ -193,7 +193,7 @@ class Storage:
         with self._transaction() as db:
             state = engine.view_state(self._state(db), now)
             monitoring = self._monitoring(db, state)
-        return {"state": state, "catalog": engine.catalog(), "monitoring": monitoring}
+        return {"state": state, "catalog": engine.catalog(state), "monitoring": monitoring}
 
     def _monitoring(self, db, state):
         sources = [dict(row) for row in db.execute("SELECT * FROM imports ORDER BY source")]
@@ -259,7 +259,7 @@ class Storage:
                     )
             if previous is None:
                 self._daily_backup(now)
-        return {"result": result, "state": engine.view_state(state, now), "catalog": engine.catalog()}
+        return {"result": result, "state": engine.view_state(state, now), "catalog": engine.catalog(state)}
 
     def import_reports(self, payload, now=None):
         if not isinstance(payload, dict):
@@ -448,6 +448,7 @@ class Storage:
                 self._record_backup_error()
         return {
             "state": engine.view_state(snapshot["state"], now),
+            "catalog": engine.catalog(snapshot["state"]),
             "result": {"status": "restored", "pre_restore_backup": path.name},
         }
 

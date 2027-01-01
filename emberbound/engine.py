@@ -16,6 +16,11 @@ from .content import (
 SCHEMA_VERSION = 1
 TIMEZONE = "America/New_York"
 REPORT_STATUSES = ("completed", "partial", "missed", "unknown")
+ACTIVITY_BATCH_LIMIT = 40
+ACTIVITY_EXAMPLE_LIMIT = 30
+ACTIVITY_CATEGORY_LIMIT = 24
+OTHER_ACTIVITY = "other"
+_OTHER_TEMPLATE = {"id": OTHER_ACTIVITY, "name": "Other", "default_tier": None, "xp": 0, "split": {}}
 COMMITMENT_STATUSES = ("completed", "missed", "neutral", "unknown")
 STRATEGIES = ("first_hit", "per_hit")
 DIE_LEVELS = ((100, 20), (70, 12), (45, 10), (25, 8), (10, 6), (1, 4))
@@ -183,7 +188,8 @@ def initial_state(now=None):
         "growth_units": 0, "training_xp": 0, "supplies": 4, "supply_progress": 0, "supply_debt": 0,
         "strain": 0, "wound": {"remaining": 0, "source": None},
         "inventory": [], "equipped": dict.fromkeys(SLOTS), "heirloom_id": None,
-        "activities": [], "commitments": [], "settlements": [], "settled_through": None,
+        "activities": [], "activity_examples": [], "activity_categories": [],
+        "commitments": [], "settlements": [], "settled_through": None,
         "strain_events": [], "expedition": None, "expeditions": [], "history": [], "losses": [],
         "materials": dict.fromkeys(RARITIES, 0), "rewards": [],
         "world": {"mosswake_restored": False, "beacons_restored": 0},
@@ -199,8 +205,13 @@ def initial_state(now=None):
     return state
 
 
-def catalog():
-    """Return the same authored content shown in the planning screen."""
+def _activity_templates(state=None):
+    custom = state.get("activity_categories", []) if state is not None else []
+    return TEMPLATES | {row["id"]: row for row in custom} | {OTHER_ACTIVITY: _OTHER_TEMPLATE}
+
+
+def catalog(state=None):
+    """Return the authored content and any categories in this save."""
     routes = []
     for route in ROUTES.values():
         nodes = []
@@ -213,8 +224,9 @@ def catalog():
         routes.append({key: route[key] for key in ("id", "name", "description")} | {"nodes": nodes})
     return deepcopy({
         "templates": [{key: value for key, value in template.items() if key != "pattern"}
-                      for template in TEMPLATES.values()],
-        "tiers": TIERS, "items": list(ITEMS.values()), "creatures": list(CREATURES.values()),
+                      for template in _activity_templates(state).values()],
+        "tiers": TIERS, "attributes": list(ATTRIBUTES), "items": list(ITEMS.values()),
+        "creatures": list(CREATURES.values()),
         "routes": routes, "route_nodes": list(NODES.values()), "lineages": list(LINEAGES),
         "rarities": list(RARITIES), "slots": list(SLOTS),
     })
@@ -239,11 +251,12 @@ def _matches(text):
     return matches
 
 
-def preview_activity(text, template_id=None, tier=None):
+def preview_activity(text, template_id=None, tier=None, *, state=None, require_tier=False):
     """Explain a proposed interpretation without creating an award."""
     text = _text(text, "Activity summary", 2000)
+    templates = _activity_templates(state)
     if template_id is not None:
-        _member(template_id, TEMPLATES, "Choose a known activity template.")
+        _member(template_id, templates, "Choose a known activity template.")
     if tier is not None:
         _member(tier, TIERS, "Choose a known activity effort tier.")
     choices = _matches(text)
@@ -254,6 +267,8 @@ def preview_activity(text, template_id=None, tier=None):
                 (explicit_sequence or any(clause.isdisjoint(separate[0]) for clause in separate[1:])))
     base = {"text": text, "template_id": template_id, "tier": tier,
             "xp": 0, "allocation": {}, "choices": choices, "compound": compound}
+    if template_id == OTHER_ACTIVITY:
+        return {**base, "status": "pending", "reason": "Assign an activity category to review this entry."}
     if compound:
         return {**base, "status": "pending", "reason": "Split this summary into one report per activity."}
     if template_id is None and _NEGATION.search(text):
@@ -263,7 +278,9 @@ def preview_activity(text, template_id=None, tier=None):
     if template_id is None:
         reason = "Choose the template that best matches this activity." if choices else "Choose a template to score this activity."
         return {**base, "status": "pending", "reason": reason}
-    template = TEMPLATES[template_id]
+    if require_tier and tier is None:
+        return {**base, "template_id": template_id, "status": "pending", "reason": "Choose an effort tier to award XP."}
+    template = templates[template_id]
     tier = tier or template["default_tier"]
     xp = TIERS[tier]
     return {**base, "status": "confirmed", "reason": f"{template['name']} at {tier} effort.",
@@ -300,7 +317,7 @@ def _apply_activity_delta(state, previous, activity):
     }
 
 
-def _record_activity(state, command, instant):
+def _record_activity(state, command, instant, *, reviewed=False):
     report_status = _member(command.get("status", "completed"), REPORT_STATUSES, "Choose a known report completion status.")
     source = _text(command.get("source", "local"), "Activity source", 100)
     source_id = command.get("source_id")
@@ -313,7 +330,8 @@ def _record_activity(state, command, instant):
         if revision < previous["revision"]:
             return {"status": "stale", "duplicate": True, "activity": deepcopy(previous)}
         return {"status": "duplicate", "duplicate": True, "activity": deepcopy(previous)}
-    preview = preview_activity(command.get("text"), command.get("template_id"), command.get("tier"))
+    preview = preview_activity(command.get("text"), command.get("template_id"), command.get("tier"),
+                               state=state, require_tier=reviewed)
     timezone = state["settings"]["timezone"]
     occurred_at = command.get("occurred_at")
     if occurred_at is None and previous:
@@ -335,14 +353,45 @@ def _record_activity(state, command, instant):
         "late": instant >= _boundary(_game_day(occurred, timezone), timezone),
         "parser_version": RULES_VERSION, "rules_version": RULES_VERSION,
     }
+    if reviewed:
+        activity["reviewed_batch"] = True
     return _save_activity(state, instant, previous, activity)
+
+
+def _record_activities(state, command, instant):
+    rows = command.get("rows")
+    if not isinstance(rows, list) or not 1 <= len(rows) <= ACTIVITY_BATCH_LIMIT:
+        raise ValueError(f"Review 1 to {ACTIVITY_BATCH_LIMIT} activities before saving.")
+    activities = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("Each reviewed activity must be an object.")
+        text = _one_activity_line(row.get("text"))
+        template_id = row.get("template_id")
+        result = _record_activity(
+            state, {"text": text, "template_id": OTHER_ACTIVITY if template_id is None else template_id,
+                    "tier": row.get("tier")},
+            instant, reviewed=True,
+        )
+        activity = result["activity"]
+        _maybe_save_activity_example(state, row, activity)
+        activities.append(activity)
+    return {"status": "saved", "activities": activities,
+            "pending": sum(row["status"] == "pending" for row in activities)}
 
 
 def _resolve_activity(state, command, instant):
     previous = _find(state["activities"], command.get("id"), "activity")
     report_status = _member(command.get("status", "completed"), REPORT_STATUSES, "Choose a known report completion status.")
-    preview = preview_activity(command.get("text", previous["text"]), command.get("template_id", previous["template_id"]),
-                               command.get("tier", previous["tier"]))
+    text = command.get("text", previous["text"])
+    template_id = command.get("template_id", previous["template_id"])
+    reviewed = previous.get("reviewed_batch", False)
+    if reviewed:
+        text = _one_activity_line(text)
+        if template_id is None:
+            template_id = OTHER_ACTIVITY
+    preview = preview_activity(text, template_id, command.get("tier", previous["tier"]),
+                               state=state, require_tier=reviewed)
     status = preview["status"]
     if report_status != "completed":
         status = "pending" if report_status == "unknown" else "recorded"
@@ -350,6 +399,7 @@ def _resolve_activity(state, command, instant):
     activity = {**previous, **preview, "report_status": report_status, "status": status,
                 "interpretation_status": status, "interpreted_at": instant.isoformat(),
                 "interpretation_revision": previous.get("interpretation_revision", 0) + 1}
+    _maybe_save_activity_example(state, command, activity)
     return _save_activity(state, instant, previous, activity)
 
 
@@ -373,11 +423,92 @@ def _find(rows, row_id, label):
     return row
 
 
+def _one_activity_line(value):
+    text = _text(value, "Activity summary", 2000)
+    if len(text.splitlines()) != 1:
+        raise ValueError("Enter one activity per row.")
+    return text
+
+
+def _activity_example_fields(state, command):
+    template_id = _member(command.get("template_id"), _activity_templates(state), "Choose a known activity template.")
+    tier = command.get("tier")
+    if tier is not None or template_id != OTHER_ACTIVITY:
+        _member(tier, TIERS, "Choose an effort tier for the example.")
+    return {"text": _one_activity_line(command.get("text")), "template_id": template_id, "tier": tier}
+
+
+def _save_activity_example(state, command, _instant=None):
+    fields = _activity_example_fields(state, command)
+    examples = state.setdefault("activity_examples", [])
+    existing = next((row for row in examples if row["text"].casefold() == fields["text"].casefold()), None)
+    example_id = command.get("id")
+    if example_id is not None:
+        old = _find(examples, example_id, "activity example")
+        if existing and old is not existing:
+            raise ValueError("An example already uses that activity text.")
+        existing = old
+    if existing is None:
+        if len(examples) >= ACTIVITY_EXAMPLE_LIMIT:
+            raise ValueError(f"Keep up to {ACTIVITY_EXAMPLE_LIMIT} activity examples.")
+        existing = {"id": _new_id(state, "example")}
+        examples.append(existing)
+    existing.update(fields)
+    return {"status": "saved", "example": deepcopy(existing)}
+
+
+def _maybe_save_activity_example(state, command, activity):
+    learn = command.get("save_example", False)
+    if type(learn) is not bool:
+        raise ValueError("Saving an activity example must be true or false.")
+    if learn:
+        _save_activity_example(state, {key: activity[key] for key in ("text", "template_id", "tier")})
+
+
+def _delete_activity_example(state, command, _instant):
+    examples = state.get("activity_examples", [])
+    example = _find(examples, command.get("id"), "activity example")
+    examples.remove(example)
+    return {"status": "deleted"}
+
+
+def _activity_category_fields(name, attribute, default_tier):
+    name = _text(name, "Category name", 60)
+    if len(name.splitlines()) != 1:
+        raise ValueError("Category names must fit on one line.")
+    attribute = _member(attribute, ATTRIBUTES, "Choose the attribute this category trains.")
+    tier = _member(default_tier, TIERS, "Choose a default effort tier for this category.")
+    return {"name": name, "default_tier": tier, "xp": TIERS[tier], "split": {attribute: 100}}
+
+
+def _create_activity_category(state, command, _instant):
+    fields = _activity_category_fields(command.get("name"), command.get("attribute"), command.get("default_tier"))
+    categories = state.setdefault("activity_categories", [])
+    if len(categories) >= ACTIVITY_CATEGORY_LIMIT:
+        raise ValueError(f"Keep up to {ACTIVITY_CATEGORY_LIMIT} custom activity categories.")
+    if any(template["name"].casefold() == fields["name"].casefold()
+           for template in _activity_templates(state).values()):
+        raise ValueError("An activity category already uses that name.")
+    row = {"id": _new_id(state, "category"), **fields}
+    categories.append(row)
+    return {"status": "created", "category": deepcopy(row)}
+
+
+def _commitment_datetime(value, timezone):
+    deadline = _datetime(value, "Commitment deadline", timezone)
+    local = datetime.fromisoformat(value)
+    if local.tzinfo is None:
+        zone = ZoneInfo(timezone)
+        if local.replace(tzinfo=zone, fold=0).utcoffset() != local.replace(tzinfo=zone, fold=1).utcoffset():
+            raise ValueError("That local deadline occurs twice at the daylight-saving change. Choose a different time or specify a UTC offset.")
+    return deadline
+
+
 def _create_commitment(state, command, instant):
     title = _text(command.get("title"), "Commitment title", 300)
     stake = _integer(command.get("stake"), "Commitment stake", 1, 3)
     timezone = state["settings"]["timezone"]
-    deadline = _datetime(command.get("deadline"), "Commitment deadline", timezone)
+    deadline = _commitment_datetime(command.get("deadline"), timezone)
     day = _game_day(deadline, timezone)
     if state["settled_through"] is not None and day <= state["settled_through"]:
         raise ValueError("That game day has already closed. Resolve an existing commitment or choose a future deadline.")
@@ -385,10 +516,33 @@ def _create_commitment(state, command, instant):
         "id": _new_id(state, "commitment"), "title": title, "deadline": deadline.isoformat(),
         "day": day, "stake": stake, "status": "unknown", "settled": False,
         "settled_status": None, "resolution_source": None, "created_at": instant.isoformat(),
+        "original_deadline": deadline.isoformat(), "reschedule_history": [],
     }
     state["commitments"].append(commitment)
     _history(state, instant, "commitment_created", commitment=deepcopy(commitment))
     return {"status": "created", "commitment": deepcopy(commitment)}
+
+
+def _postpone_commitment(state, command, instant):
+    commitment = _find(state["commitments"], command.get("id"), "commitment")
+    if commitment["settled"] or commitment["status"] != "unknown":
+        raise ValueError("Only unresolved commitments on open game days can be postponed.")
+    previous = commitment["deadline"]
+    if command.get("expected_deadline") != previous:
+        raise ValueError("This commitment's deadline changed. Refresh the save and review the current deadline.")
+    timezone = state["settings"]["timezone"]
+    deadline = _commitment_datetime(command.get("deadline"), timezone)
+    if deadline <= max(instant, _commitment_datetime(previous, timezone)):
+        raise ValueError("Choose a future time after the current deadline.")
+    day = _game_day(deadline, timezone)
+    if state["settled_through"] is not None and day <= state["settled_through"]:
+        raise ValueError("That game day has already closed. Choose a later deadline.")
+    change = {"from_deadline": previous, "to_deadline": deadline.isoformat(), "at": instant.isoformat()}
+    commitment.setdefault("original_deadline", previous)
+    commitment.setdefault("reschedule_history", []).append(change)
+    commitment.update(deadline=change["to_deadline"], day=day)
+    _history(state, instant, "commitment_postponed", commitment_id=commitment["id"], **change)
+    return {"status": "postponed", "commitment": deepcopy(commitment)}
 
 
 def _strain_after(before, commitments):
@@ -935,8 +1089,11 @@ def apply_command(state, command, now=None):
     state = deepcopy(state)
     instant = _clock(now, state["settings"]["timezone"])
     kind = command["type"]
-    handlers = {"record_activity": _record_activity, "resolve_activity": _resolve_activity,
+    handlers = {"record_activity": _record_activity, "record_activities": _record_activities,
+                "resolve_activity": _resolve_activity, "save_activity_example": _save_activity_example,
+                "delete_activity_example": _delete_activity_example, "create_activity_category": _create_activity_category,
                 "create_commitment": _create_commitment, "resolve_commitment": _resolve_commitment}
+    handlers["postpone_commitment"] = _postpone_commitment
     if kind == "settle_day":
         result = _settle_command(state, command, instant)
         if result["status"] == "blocked":
@@ -1008,6 +1165,8 @@ def _run_metrics(state):
 def view_state(state, now=None):
     """Project due settlements and the current travel allowance without spending supplies."""
     state = deepcopy(state)
+    state.setdefault("activity_examples", [])
+    state.setdefault("activity_categories", [])
     timezone = state["settings"]["timezone"]
     instant = _clock(now, timezone)
     _expire_days(state, instant)
@@ -1018,6 +1177,11 @@ def view_state(state, now=None):
     for commitment in state["commitments"]:
         expiry = _boundary(commitment["day"], timezone) + timedelta(hours=72)
         commitment["grace_expires_at"] = expiry.isoformat()
+        commitment["due"] = (commitment["status"] == "unknown" and
+                             instant >= _datetime(commitment["deadline"], "Commitment deadline", timezone))
+        commitment["can_postpone"] = commitment["status"] == "unknown" and not commitment["settled"]
+        commitment.setdefault("original_deadline", commitment["deadline"])
+        commitment.setdefault("reschedule_history", [])
     state["reconciliation"] = []
     for day, ids in _overdue_unknowns(state, instant).items():
         expiry = _boundary(day, timezone) + timedelta(hours=72)
@@ -1046,6 +1210,8 @@ def validate_state(state):
         baseline = initial_state(state["created_at"])
         _clock(state["last_updated_at"])
         for key, value in baseline.items():
+            if key in ("activity_examples", "activity_categories") and key not in state:
+                continue
             require(key in state and (value is None or type(state[key]) is type(value)))
         for key in ("schema_version", "content_version", "rules_version"):
             require(state[key] == baseline[key])
@@ -1064,8 +1230,9 @@ def validate_state(state):
         if state["travel_usage"]["day"] is not None:
             _date_string(state["travel_usage"]["day"])
         identifiers = set()
-        for table in ("commitments", "activities", "inventory", "settlements", "history", "rewards", "losses", "expeditions"):
-            for row in state[table]:
+        for table in ("commitments", "activities", "inventory", "settlements", "history", "rewards", "losses",
+                      "expeditions", "activity_categories", "activity_examples"):
+            for row in state.get(table, []):
                 identifier = _text(row["id"], "Record ID", 100)
                 require(identifier not in identifiers and int(identifier.rsplit("-", 1)[1]) <= state["next_id"])
                 identifiers.add(identifier)
@@ -1084,6 +1251,15 @@ def validate_state(state):
             require(row["day"] == _game_day(_clock(row["deadline"]), TIMEZONE))
             if row["settled"]:
                 require(row["settled_status"] in ("completed", "neutral", "missed"))
+            deadline = row.get("original_deadline", row["deadline"])
+            reschedules = row.get("reschedule_history", [])
+            require(isinstance(reschedules, list))
+            for reschedule in reschedules:
+                require(reschedule["from_deadline"] == deadline)
+                postponed_to = _clock(reschedule["to_deadline"])
+                require(postponed_to > max(_clock(deadline), _clock(reschedule["at"])))
+                deadline = reschedule["to_deadline"]
+            require(deadline == row["deadline"])
         for row in state["settlements"]:
             _date_string(row["day"])
             for identifier in row["commitment_ids"]:
@@ -1091,10 +1267,33 @@ def validate_state(state):
         for event in state["strain_events"]:
             require(event["kind"] in ("settlement", "rout"))
             _find(state["settlements" if event["kind"] == "settlement" else "losses"], event["id"], "strain event")
+        categories = state.get("activity_categories", [])
+        require(len(categories) <= ACTIVITY_CATEGORY_LIMIT)
+        names = {template["name"].casefold() for template in _activity_templates().values()}
+        for row in categories:
+            require(row["id"].startswith("category-") and len(row["split"]) == 1)
+            fields = _activity_category_fields(row["name"], next(iter(row["split"])), row["default_tier"])
+            require(row == {"id": row["id"], **fields} and row["name"].casefold() not in names)
+            names.add(row["name"].casefold())
+        examples = state.get("activity_examples", [])
+        require(len(examples) <= ACTIVITY_EXAMPLE_LIMIT)
+        example_texts = set()
+        for row in examples:
+            fields = _activity_example_fields(state, row)
+            require(row["id"].startswith("example-") and row == {"id": row["id"], **fields})
+            require(row["text"].casefold() not in example_texts)
+            example_texts.add(row["text"].casefold())
+        templates = _activity_templates(state)
         for row in state["activities"]:
             require(row["status"] in ("confirmed", "pending", "recorded"))
-            require(sum(row["allocation"].values()) == row["xp"])
-            require(row["xp"] == (TIERS[row["tier"]] if row["status"] == "confirmed" else 0))
+            require(row["template_id"] is None or row["template_id"] in templates)
+            require(row["tier"] is None or row["tier"] in TIERS)
+            if row["status"] == "confirmed":
+                require(row["template_id"] not in (None, OTHER_ACTIVITY))
+                require(row["xp"] == TIERS[row["tier"]])
+                require(row["allocation"] == _allocate(row["xp"], templates[row["template_id"]]["split"]))
+            else:
+                require(row["xp"] == 0 and not row["allocation"])
             _clock(row["occurred_at"])
         training = sum(row["xp"] for row in state["activities"])
         require(training == state["training_xp"] and training % SUPPLY_COST == state["supply_progress"])

@@ -3,25 +3,19 @@
 import argparse
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import json
-from math import isfinite
 import mimetypes
 from pathlib import Path
 import sqlite3
 from urllib.parse import unquote, urlsplit
 
-from . import engine
+from . import classifier, engine
+from .commitments import preview_commitment
+from .http_input import BODY_LIMITS, parse_json
 from .storage import Conflict, Storage, encode
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
-BODY_LIMITS = {
-    "/api/preview": 32 * 1024,
-    "/api/command": 128 * 1024,
-    "/api/import": 4 * 1024 * 1024,
-    "/api/restore": 64 * 1024 * 1024,
-}
 ASSET_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".avif", ".gif", ".ico", ".svg", ".woff", ".woff2"}
 
 
@@ -29,26 +23,6 @@ class RequestError(ValueError):
     def __init__(self, status, message):
         super().__init__(message)
         self.status = status
-
-
-def _strict_object(pairs):
-    obj = {}
-    for key, value in pairs:
-        if key in obj:
-            raise ValueError("JSON object contains duplicate keys.")
-        obj[key] = value
-    return obj
-
-
-def _reject_constant(value):
-    raise ValueError("JSON numbers must be finite.")
-
-
-def _finite_float(value):
-    parsed = float(value)
-    if not isfinite(parsed):
-        _reject_constant(value)
-    return parsed
 
 
 class EmberboundServer(ThreadingHTTPServer):
@@ -139,10 +113,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if len(data) != size:
             raise RequestError(400, "Incomplete request body.")
         try:
-            payload = json.loads(
-                data.decode("utf-8"), object_pairs_hook=_strict_object, parse_constant=_reject_constant,
-                parse_float=_finite_float,
-            )
+            payload = parse_json(data)
         except (ValueError, RecursionError):
             raise RequestError(400, "Send valid UTF-8 JSON with unique object keys.") from None
         if not isinstance(payload, dict):
@@ -175,7 +146,7 @@ class RequestHandler(BaseHTTPRequestHandler):
     def _get(self, path):
         storage = self.server.storage
         if path == "/api/state":
-            self._json(200, storage.get_state())
+            self._json(200, {**storage.get_state(), "providers": classifier.providers()})
         elif path == "/api/health":
             health = storage.health()
             self._json(200 if health["ok"] else 503, health)
@@ -198,6 +169,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             if any(value is not None and not isinstance(value, str) for value in (template_id, tier)):
                 raise ValueError("Template and tier must be text.")
             result = {"preview": engine.preview_activity(text, template_id, tier)}
+        elif path == "/api/classify":
+            result = classifier.preview_batch(payload, storage.get_state()["state"])
+        elif path == "/api/commitment-preview":
+            timezone = storage.get_state()["state"]["settings"]["timezone"]
+            result = {"preview": preview_commitment(payload.get("text"), timezone=timezone)}
         elif path == "/api/command":
             result = storage.command(payload)
         elif path == "/api/import":
@@ -208,8 +184,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             if "backup_json" in payload:
                 if not isinstance(payload["backup_json"], str) or "backup" in payload:
                     raise ValueError("Choose one backup file.")
-                backup = json.loads(payload["backup_json"], object_pairs_hook=_strict_object,
-                                    parse_constant=_reject_constant, parse_float=_finite_float)
+                backup = parse_json(payload["backup_json"])
             result = storage.restore(backup)
         self._json(200, result)
 
@@ -220,6 +195,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             self._json(error.status, {"error": str(error)})
         except Conflict as error:
             self._json(409, {"error": str(error)})
+        except classifier.ProviderError as error:
+            self._json(502, {"error": str(error)})
         except (ValueError, RecursionError) as error:
             self._json(400, {"error": str(error) if isinstance(error, ValueError) else "Request nesting is too deep."})
         except sqlite3.Error:
