@@ -68,10 +68,13 @@ class ClassifierTests(unittest.TestCase):
             {"index": 1, "template_id": "made_up", "tier": ["invalid"], "text": "Rewrite my wording"},
             {"index": 0, "template_id": "reading", "tier": "small", "xp": 99999},
         ]))
-        self.assertEqual(preview["rows"], [
-            {"text": "Read a chapter", "template_id": "reading", "tier": "small", "reason": None},
-            {"text": "Baked cookies", "template_id": "other", "tier": None, "reason": classifier.CATEGORY_REVIEW},
+        self.assertEqual([(row["text"], row["template_id"], row["tier"], row["reason"]) for row in preview["rows"]], [
+            ("Read a chapter", "reading", "small", None),
+            ("Baked cookies", "other", None, classifier.CATEGORY_REVIEW),
         ])
+        self.assertEqual(preview["rows"][0]["proposal"]["source"], "model")
+        self.assertEqual(preview["rows"][0]["proposal"]["provider"], "openrouter")
+        self.assertEqual(preview["rows"][0]["proposal"]["model"], "some/selected-model")
 
     def test_missing_duplicate_and_noninteger_indexes_are_rejected(self):
         batch = self.plan()

@@ -268,6 +268,15 @@ async def _route(request, env, path):
             result = await store.export()
             attachment = f'attachment; filename="emberbound-{result["exported_at"][:10]}.json"'
             return _json(result, method, extra={"Content-Disposition": attachment})
+        elif path == "/api/ruling-log":
+            result = await store.export_ruling_log()
+            attachment = f'attachment; filename="emberbound-ruling-log-{result["exported_at"][:10]}.json"'
+            return _json(result, method, extra={"Content-Disposition": attachment})
+        elif path == "/api/ruling-log.csv":
+            document = await store.export_ruling_log()
+            body = await store.export_ruling_log(fmt="csv")
+            attachment = f'attachment; filename="emberbound-ruling-log-{document["exported_at"][:10]}.csv"'
+            return _csv(body, method, extra={"Content-Disposition": attachment})
         else:
             raise HTTPError(404, "Endpoint not found.")
         return _json(result, method)
@@ -302,6 +311,13 @@ def _json(value, method, status=200, extra=None):
 
     return Response(None if method == "HEAD" else encode(value), status=status,
                     headers={**SECURITY_HEADERS, "Content-Type": "application/json; charset=utf-8", **(extra or {})})
+
+
+def _csv(value, method, extra=None):
+    from workers import Response
+
+    return Response(None if method == "HEAD" else value, status=200,
+                    headers={**SECURITY_HEADERS, "Content-Type": "text/csv; charset=utf-8", **(extra or {})})
 
 
 async def serve(request, env):

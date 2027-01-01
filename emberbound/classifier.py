@@ -94,14 +94,18 @@ def _lines(text):
     return lines
 
 
-def _suggestion(text, template_id, tier, categories, tiers):
+def _suggestion(text, template_id, tier, categories, tiers, *, proposal=None):
     # Provider labels are data only. Only IDs from the game catalog survive review.
     if not isinstance(template_id, str) or template_id not in categories:
         template_id = OTHER
     if not isinstance(tier, str) or tier not in tiers:
         tier = None
     reason = CATEGORY_REVIEW if template_id == OTHER else EFFORT_REVIEW if tier is None else None
-    return {"text": text, "template_id": template_id, "tier": tier, "reason": reason}
+    row = {"text": text, "template_id": template_id, "tier": tier, "reason": reason}
+    if proposal is not None:
+        row["proposal"] = proposal
+        row["confidence"] = proposal.get("confidence")
+    return row
 
 
 def _local_suggestions(lines, state, categories, tiers):
@@ -113,7 +117,19 @@ def _local_suggestions(lines, state, categories, tiers):
             result = example
         else:
             result = engine.preview_activity(line, state=state)
-        suggestions.append(_suggestion(line, result["template_id"], result["tier"], categories, tiers))
+        suggestion = _suggestion(line, result["template_id"], result["tier"], categories, tiers)
+        source = "rules"
+        if suggestion["template_id"] != OTHER and suggestion["tier"] is not None:
+            template = engine._activity_templates(state).get(suggestion["template_id"], {})
+            if example is None and suggestion["tier"] == template.get("default_tier"):
+                source = "default"
+        suggestion["proposal"] = {
+            "source": source, "provider": "local", "model": None, "text": line,
+            "template_id": suggestion["template_id"], "tier": suggestion["tier"], "status": None,
+            "confidence": None, "category_confidence": None, "effort_confidence": None,
+            "rationale": suggestion["reason"],
+        }
+        suggestions.append(suggestion)
     return suggestions
 
 
@@ -230,13 +246,18 @@ def _jev_choice(answer):
     if answer["type"] != "choice" or type(confidence) not in (int, float):
         raise ValueError("Invalid decision format.")
     # Deliberately conservative for a first pass. Low confidence stays in review.
-    return answer["choice"] if 0.7 <= confidence <= 1 else None
+    accepted = answer["choice"] if 0.7 <= confidence <= 1 else None
+    return accepted, float(confidence)
 
 
 def _jev_answers(response, count):
     answers = response["answers"]
-    return [(_jev_choice(answers[f"category_{index}"]), _jev_choice(answers[f"effort_{index}"]))
-            for index in range(count)]
+    rows = []
+    for index in range(count):
+        category, category_confidence = _jev_choice(answers[f"category_{index}"])
+        effort, effort_confidence = _jev_choice(answers[f"effort_{index}"])
+        rows.append((category, effort, category_confidence, effort_confidence))
+    return rows
 
 
 def complete_batch(batch, response=None):
@@ -249,8 +270,26 @@ def complete_batch(batch, response=None):
             labels = parse(response, len(batch.lines))
         except (AttributeError, KeyError, IndexError, TypeError, ValueError, RecursionError):
             raise ProviderError(f"{name} returned incomplete classification results. Retry or choose Local rules.") from None
-        rows = [_suggestion(text, template, tier, batch.categories, batch.tiers)
-                for text, (template, tier) in zip(batch.lines, labels, strict=True)]
+        rows = []
+        for text, label in zip(batch.lines, labels, strict=True):
+            category_confidence = effort_confidence = None
+            if batch.provider == "jev":
+                template, tier, category_confidence, effort_confidence = label
+            else:
+                template, tier = label
+            suggestion = _suggestion(text, template, tier, batch.categories, batch.tiers)
+            confidence = None
+            scores = [score for score in (category_confidence, effort_confidence) if score is not None]
+            if scores:
+                confidence = min(scores)
+            suggestion["proposal"] = {
+                "source": "model", "provider": batch.provider, "model": batch.model, "text": text,
+                "template_id": suggestion["template_id"], "tier": suggestion["tier"], "status": None,
+                "confidence": confidence, "category_confidence": category_confidence,
+                "effort_confidence": effort_confidence, "rationale": suggestion["reason"],
+            }
+            suggestion["confidence"] = confidence
+            rows.append(suggestion)
     return {"rows": rows, "provider": batch.provider, "model": batch.model}
 
 

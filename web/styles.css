@@ -262,8 +262,14 @@ select {
 label input,label select {margin-top:5px}
 .checkbox input {margin:0;width:18px;height:18px;min-height:0}
 #report-form fieldset,#batch-form>fieldset {border:0;padding:0;margin:0;min-width:0}
-#report-form .form-grid,#report-form .muted,#batch-form,.activity-review,#activity-review-form {margin-top:12px}
+#report-form .form-grid,#report-form .muted,#batch-form,.activity-review,#activity-review-form,#ruling-edit-form {margin-top:12px}
+.activity-review .form-grid {grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr))}
 .activity-review {min-width:0;border:1px solid var(--line);padding:10px;border-radius:8px}
+.ruling-row.disagreement {background:#ff816314;border-radius:6px;padding-inline:10px}
+.ruling-compare {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px;margin-top:8px}
+.ruling-compare .eyebrow {display:block;margin-bottom:4px}
+.filter-category {min-width:min(220px,100%)}
+.ledger-actions {margin-top:8px}
 .activity-review legend {padding:0 6px}
 .checkline {display:flex;align-items:center;gap:8px;margin-top:8px}
 .checkline input {width:18px;height:18px;min-height:0;margin:0;flex:none}

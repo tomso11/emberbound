@@ -178,6 +178,10 @@ class CloudSave:
         async with self._open(now) as (_, storage):
             return storage.export(now)
 
+    async def export_ruling_log(self, now=None, fmt="json"):
+        async with self._open(now) as (_, storage):
+            return storage.export_ruling_log(now, fmt)
+
     async def _mutate(self, expected, now, apply, command_id=None):
         expected = _revision(expected)
         for _ in range(2):

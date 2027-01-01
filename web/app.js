@@ -22,6 +22,8 @@ const pendingCommands = new Map();
 let providers = [];
 let draft = {text: '', provider: 'local', model: '', rows: null, saving: null};
 let review = null;
+let rulingEdit = null;
+let rulingFilter = {disagreements: false, category: 'all'};
 let exampleEdit = null;
 let showExamples = false;
 let commitmentDraft = {description: '', title: '', deadline: '', stake: '1', notes: [], open: false};
@@ -184,11 +186,17 @@ function tierOptions(value, includeUnknown = true) {
     `<option value="${name}"${value === name ? ' selected' : ''}>${escape(title(name))} · ${escape(xp)} XP</option>`).join('');
 }
 
-function activityFields(entry) {
+function statusOptions(value) {
+  return ['completed', 'partial', 'missed', 'unknown'].map(status =>
+    `<option value="${status}"${(value || 'completed') === status ? ' selected' : ''}>${escape(title(status))}</option>`).join('');
+}
+
+function activityFields(entry, {includeStatus = false} = {}) {
   return `<label>Activity<input name="text" type="text" maxlength="2000" value="${escape(entry.text)}" required></label>
     <div class="form-grid">
       <label>Category<select name="template_id">${categoryOptions(entry.template_id || 'other')}</select></label>
       <label>Effort<select name="tier">${tierOptions(entry.tier)}</select></label>
+      ${includeStatus ? `<label>Status<select name="status">${statusOptions(entry.status || entry.report_status)}</select></label>` : ''}
     </div>
     <label class="checkline"><input name="save_example" type="checkbox"${entry.save_example ? ' checked' : ''}> Save these labels as a classification example</label>`;
 }
@@ -215,7 +223,7 @@ function reportPanel() {
       <div class="actions"><button class="button gold-button" type="submit">${draft.saving ? 'Retry save' : 'Save reviewed activities'}</button>${draft.saving ? '' : button('edit-activity-lines', 'Edit original lines')}</div>
       ${draft.saving ? '<p class="muted">The save response was interrupted. Retry this batch to check the result safely.</p>' : ''}
     </form>` : ''}
-    ${review ? `<form id="activity-review-form"><fieldset class="activity-review"><legend>Reassign saved activity</legend>${activityFields(review)}</fieldset><div class="actions"><button class="button primary" type="submit">Save review</button>${button('cancel-report', 'Cancel review')}</div></form>` : ''}
+    ${review ? `<form id="activity-review-form"><fieldset class="activity-review"><legend>Reassign saved activity</legend>${activityFields(review, {includeStatus: true})}</fieldset><div class="actions"><button class="button primary" type="submit">Save review</button>${button('cancel-report', 'Cancel review')}</div></form>` : ''}
     ${examplesPanel()}`, {id: 'report-panel', mark: 'quill'});
 }
 
@@ -254,7 +262,8 @@ function activityRow(entry) {
   const xp = entry.xp ?? entry.training_xp ?? entry.award?.xp ?? entry.preview?.xp;
   const template = templates().find(item => item.id === entry.template_id);
   const status = entry.status || entry.interpretation_status;
-  return `<div class="list-row"><span class="list-icon">${icon('leaf')}</span><div class="row-grow"><strong>${escape(entry.text || template?.name || 'Activity report')}</strong><p>${escape([template?.name, title(entry.tier), when(entry.occurred_at || entry.created_at)].filter(Boolean).join(' · '))}</p></div>${status === 'confirmed' || xp > 0 ? tag('+' + fmt(xp) + ' XP', 'gold') : tag(title(status || 'Recorded'))}</div>`;
+  const report = entry.report_status && entry.report_status !== 'completed' ? entry.report_status : status;
+  return `<div class="list-row"><span class="list-icon">${icon('leaf')}</span><div class="row-grow"><strong>${escape(entry.text || template?.name || 'Activity report')}</strong><p>${escape([template?.name, title(entry.tier), when(entry.occurred_at || entry.created_at)].filter(Boolean).join(' · '))}</p></div>${status === 'confirmed' || xp > 0 ? tag('+' + fmt(xp) + ' XP', 'gold') : tag(title(report || 'Recorded'))}</div>`;
 }
 
 function recentPanel() {
@@ -499,6 +508,56 @@ function logSummary(log) {
   return parts.filter(value => typeof value === 'string').map(title).join(' · ');
 }
 
+function latestRuling(activityId) {
+  const rows = (state.ruling_log || []).filter(entry => entry.activity_id === activityId);
+  return rows.length ? rows[rows.length - 1] : null;
+}
+
+function rulingLabel(row, field) {
+  if (!row) return '—';
+  if (field === 'template_id') return templates().find(item => item.id === row.template_id)?.name || row.template_id || 'Unassigned';
+  if (field === 'tier') return row.tier ? title(row.tier) : 'Needs review';
+  if (field === 'status') return title(row.status || 'completed');
+  return row[field] ?? '—';
+}
+
+function rulingLogPanel() {
+  const log = state.ruling_log || [];
+  const categories = [{id: 'all', name: 'All categories'}, ...templates()];
+  const visible = log.filter(entry => {
+    if (rulingFilter.disagreements && !entry.disagreement) return false;
+    if (rulingFilter.category !== 'all' && entry.ruling?.template_id !== rulingFilter.category
+        && entry.proposal?.template_id !== rulingFilter.category) return false;
+    return true;
+  }).slice().reverse();
+  const filters = `<div class="filter-row" role="group" aria-label="Ruling log filters">
+      ${button('ruling-filter', rulingFilter.disagreements ? 'Showing disagreements' : 'Disagreements only', {id: 'disagreements', className: 'chip'})}
+      <label class="filter-category">Category<select name="ruling-category">${categories.map(item =>
+        `<option value="${escape(item.id)}"${rulingFilter.category === item.id ? ' selected' : ''}>${escape(item.name)}</option>`).join('')}</select></label>
+    </div>
+    <div class="actions">
+      <a href="/api/ruling-log" download class="button small ghost">${icon('book')} Export JSON</a>
+      <a href="/api/ruling-log.csv" download class="button small ghost">${icon('book')} Export CSV</a>
+    </div>`;
+  const rows = visible.length ? `<div class="list">${visible.map(entry => {
+    const proposal = entry.proposal || {};
+    const ruling = entry.ruling || {};
+    return `<div class="list-row ruling-row${entry.disagreement ? ' disagreement' : ''}">
+      <div class="row-grow">
+        <strong>${escape(entry.original_text || ruling.text || 'Activity')}</strong>
+        <p>${escape([title(entry.kind), title(entry.actor), when(entry.at)].filter(Boolean).join(' · '))}</p>
+        <div class="ruling-compare">
+          <div><span class="eyebrow">Proposed</span><p>${escape([proposal.source === 'unknown' ? 'Unknown proposal' : title(proposal.source), proposal.provider, proposal.model, rulingLabel(proposal, 'template_id'), rulingLabel(proposal, 'tier'), proposal.confidence != null ? `Confidence ${proposal.confidence}` : '', proposal.rationale].filter(Boolean).join(' · '))}</p></div>
+          <div><span class="eyebrow">Ruled</span><p>${escape([rulingLabel(ruling, 'template_id'), rulingLabel(ruling, 'tier'), rulingLabel(ruling, 'status'), `${fmt(ruling.xp || 0)} XP`].join(' · '))}</p></div>
+        </div>
+      </div>
+      <div class="actions">${entry.disagreement ? tag('Disagreement', 'warning') : tag(title(entry.kind), entry.kind === 'revision' ? 'gold' : '')}${button('edit-ruling', 'Change ruling', {id: entry.activity_id, className: 'small ghost'})}</div>
+    </div>`;
+  }).join('')}</div>` : empty('quill', log.length ? 'No matching rulings' : 'No rulings recorded', log.length ? 'Clear the filters to see every proposed and ruled label.' : 'Saved activities will keep the classifier proposal beside the labels you confirm.');
+  const editor = rulingEdit ? `<form id="ruling-edit-form"><fieldset class="activity-review"><legend>Change ruling</legend>${activityFields(rulingEdit, {includeStatus: true})}</fieldset><div class="actions"><button class="button primary" type="submit">Save ruling</button>${button('cancel-ruling', 'Cancel', {className: 'ghost'})}</div></form>` : '';
+  return panel('Ruling log', `${filters}${rows}${editor}`, {mark: 'book'});
+}
+
 function presentChronicle() {
   const records = archive();
   const transport = monitoring?.transport || health?.monitoring?.transport;
@@ -506,7 +565,8 @@ function presentChronicle() {
   const settlements = state.settlements || [];
   return `${pageHead('The chronicle', 'Review your training, past expeditions, and the save.', 'Chronicle')}
     <div class="columns"><div class="stack">
-      ${panel('Activity ledger', activities().length ? `<div class="list">${activities().slice().reverse().map(activityRow).join('')}</div>` : empty('quill', 'No activity recorded', 'Reports appear here with their training awards.', link('today', 'Record activity')), {mark: 'book'})}
+      ${panel('Activity ledger', activities().length ? `<div class="list">${activities().slice().reverse().map(entry => `${activityRow(entry)}<div class="actions ledger-actions">${button('edit-ruling', 'Change ruling', {id: entry.id, className: 'small ghost'})}</div>`).join('')}</div>` : empty('quill', 'No activity recorded', 'Reports appear here with their training awards.', link('today', 'Record activity')), {mark: 'book'})}
+      ${rulingLogPanel()}
       ${panel('Expeditions', records.length ? records.map(expedition => `<details class="log-disclosure"><summary>${escape(title(expedition.route_type))} · ${escape(statusLabels[expedition.status] || title(expedition.status))}</summary>${expedition.logs?.length ? logList(expedition) : '<p class="muted">No encounters recorded.</p>'}</details>`).join('') : empty('compass', 'No expeditions yet', 'The encounters you resolve can be replayed here.'), {mark: 'trail'})}
       ${settlements.length ? panel('Settlements', `<div class="list">${settlements.slice().reverse().map(entry => `<div class="list-row"><div><strong>${escape(dayLabel(entry.day))}</strong><p>${escape(['Completed: ' + fmt(entry.completed?.length ?? entry.completed), 'Missed stakes: ' + fmt(entry.missed_stakes ?? entry.missed), 'Strain: ' + fmt(entry.strain_before) + ' → ' + fmt(entry.strain_after)].join(' · '))}</p></div></div>`).join('')}</div>`) : ''}
       ${history.length ? panel('Save history', `<details class="log-disclosure"><summary>View ${history.length} recorded events</summary><div class="list">${history.slice().reverse().map(historyRow).join('')}</div></details>`) : ''}
@@ -678,7 +738,7 @@ async function send(type, data = {}) {
   const attempt = pendingCommands.get(fingerprint) || {id: crypto.randomUUID(), revision: displayedRevision};
   pendingCommands.set(fingerprint, attempt);
   try {
-    const result = await api('command', {command_id: attempt.id, type, ...data,
+    const result = await api('command', {command_id: attempt.id, type, actor: 'player_ui', ...data,
       ...(attempt.revision === undefined ? {} : {expected_revision: attempt.revision})});
     pendingCommands.delete(fingerprint);
     update(result);
@@ -705,20 +765,23 @@ async function handleReport() {
   if (external && !await ask('Send activities for classification?', `Emberbound will send these activity lines and your locally saved examples to ${selected?.name} at ${selected?.destination}, using ${model || selected?.model}.`, 'Send and preview')) return;
   const data = await api('classify', {text, provider, ...(model.trim() ? {model: model.trim()} : {}), confirm_destination: external});
   if (text !== draft.text || provider !== draft.provider || model !== draft.model) return;
-  draft.rows = data.rows;
+  draft.rows = data.rows.map(row => ({...row, proposal: row.proposal || null}));
   render();
   view.querySelector('#batch-form input')?.focus();
 }
 
 function reviewedActivity(entry) {
-  return {text: entry.text.trim(), template_id: entry.template_id, tier: entry.tier || null, save_example: Boolean(entry.save_example)};
+  return {text: entry.text.trim(), template_id: entry.template_id, tier: entry.tier || null,
+    status: entry.report_status || (['completed', 'partial', 'missed', 'unknown'].includes(entry.status) ? entry.status : 'completed'),
+    save_example: Boolean(entry.save_example),
+    proposal: entry.proposal || null};
 }
 
 async function recordBatch() {
   const rows = draft.saving?.rows || draft.rows.map(reviewedActivity);
   const attempt = draft.saving || {rows, id: crypto.randomUUID(), revision: displayedRevision};
   try {
-    const response = await api('command', {type: 'record_activities', command_id: attempt.id, rows: attempt.rows,
+    const response = await api('command', {type: 'record_activities', command_id: attempt.id, actor: 'player_ui', rows: attempt.rows,
       ...(attempt.revision === undefined ? {} : {expected_revision: attempt.revision})});
     update(response);
   } catch (error) {
@@ -764,9 +827,30 @@ async function actionFor(action, id) {
   if (action === 'review-report') {
     const entry = activities().find(item => item.id === id);
     if (!entry) return;
-    review = {...reviewedActivity(entry), id, template_id: entry.template_id || 'other'};
+    review = {...reviewedActivity(entry), id, template_id: entry.template_id || 'other',
+      status: entry.report_status || 'completed'};
     render();
     document.querySelector('#activity-review-form input')?.focus();
+    return;
+  }
+  if (action === 'edit-ruling') {
+    const entry = activities().find(item => item.id === id);
+    if (!entry) return;
+    rulingEdit = {...reviewedActivity(entry), id, template_id: entry.template_id || 'other',
+      status: entry.report_status || 'completed', proposal: latestRuling(id)?.proposal || null};
+    if (page !== 'chronicle') location.hash = '#chronicle';
+    render();
+    document.querySelector('#ruling-edit-form input')?.focus();
+    return;
+  }
+  if (action === 'cancel-ruling') {
+    rulingEdit = null;
+    return render();
+  }
+  if (action === 'ruling-filter' && id === 'disagreements') {
+    rulingFilter.disagreements = !rulingFilter.disagreements;
+    render();
+    [...view.querySelectorAll('[data-action="ruling-filter"]')].find(node => node.dataset.id === id)?.focus({preventScroll: true});
     return;
   }
   if (action === 'add-example' || action === 'edit-example' || action === 'cancel-example') {
@@ -858,6 +942,8 @@ document.addEventListener('input', event => {
     row[target.name] = target.type === 'checkbox' ? target.checked : target.value;
   } else if (target.closest('#activity-review-form')) {
     review[target.name] = target.type === 'checkbox' ? target.checked : target.value;
+  } else if (target.closest('#ruling-edit-form')) {
+    rulingEdit[target.name] = target.type === 'checkbox' ? target.checked : target.value;
   } else if (target.closest('#activity-example-form')) {
     exampleEdit[target.name] = target.value;
   } else if (target.closest('#commitment-description') || target.closest('#commitment-form')) {
@@ -869,11 +955,18 @@ document.addEventListener('input', event => {
 });
 
 document.addEventListener('change', event => {
-  if (!event.target.matches('#report-form select[name="provider"]')) return;
-  draft.provider = event.target.value;
-  draft.model = '';
-  render();
-  document.querySelector('#report-form select[name="provider"]')?.focus();
+  if (event.target.matches('#report-form select[name="provider"]')) {
+    draft.provider = event.target.value;
+    draft.model = '';
+    render();
+    document.querySelector('#report-form select[name="provider"]')?.focus();
+    return;
+  }
+  if (event.target.matches('select[name="ruling-category"]')) {
+    rulingFilter.category = event.target.value;
+    render();
+    view.querySelector('select[name="ruling-category"]')?.focus();
+  }
 });
 
 document.addEventListener('submit', event => {
@@ -889,6 +982,10 @@ document.addEventListener('submit', event => {
       result = await send('resolve_activity', {id: review.id, ...reviewedActivity(review)});
       review = null;
       message = 'Activity review saved.';
+    } else if (form.id === 'ruling-edit-form') {
+      result = await send('resolve_activity', {id: rulingEdit.id, ...reviewedActivity(rulingEdit)});
+      rulingEdit = null;
+      message = 'Ruling saved and training recalculated.';
     } else if (form.id === 'activity-example-form') {
       result = await send('save_activity_example', {id: exampleEdit.id, text: fields.get('text').trim(),
         template_id: fields.get('template_id'), tier: fields.get('tier') || null});
@@ -939,6 +1036,7 @@ document.addEventListener('submit', event => {
       update(response);
       cleanDraft();
       review = null;
+      rulingEdit = null;
       exampleEdit = null;
       pendingCommands.clear();
       result = response.result;

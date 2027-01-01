@@ -139,3 +139,25 @@ class CloudSaveTests(unittest.IsolatedAsyncioTestCase):
         retry = await self.second.import_reports({**payload, "expected_revision": imported["revision"]}, NOW)
         self.assertEqual(retry["result"]["duplicate"], 1)
         self.assertEqual(len(retry["state"]["activities"]), 1)
+
+    async def test_hosted_ruling_log_survives_revision_and_export(self):
+        saved = await self.first.command({
+            "type": "record_activities", "command_id": "hosted-batch", "expected_revision": self.revision,
+            "actor": "player_ui",
+            "rows": [{"text": "Read a chapter", "template_id": "reading", "tier": "small",
+                      "proposal": {"source": "rules", "provider": "local", "text": "Read a chapter",
+                                   "template_id": "reading", "tier": "standard"}}],
+        }, NOW)
+        activity_id = saved["state"]["activities"][0]["id"]
+        self.assertEqual(saved["state"]["ruling_log"][0]["proposal"]["tier"], "standard")
+        missed = await self.first.command({
+            "type": "resolve_activity", "command_id": "hosted-miss", "expected_revision": saved["revision"],
+            "actor": "player_ui", "id": activity_id, "template_id": "reading", "tier": "small", "status": "missed",
+        }, NOW)
+        self.assertEqual(missed["state"]["training_xp"], 0)
+        document = await self.second.export_ruling_log(NOW)
+        self.assertEqual(document["entry_count"], 2)
+        self.assertEqual(document["entries"][1]["ruling"]["status"], "missed")
+        self.assertIn("missed", await self.second.export_ruling_log(NOW, "csv"))
+        exported = await self.second.export(NOW)
+        self.assertEqual(exported["snapshot"]["state"]["ruling_log"], missed["state"]["ruling_log"])

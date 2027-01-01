@@ -12,6 +12,7 @@ from .content import (
     ATTRIBUTES, CONTENT_VERSION, CREATURES, ITEMS, LINEAGES, NODES, RARITIES,
     ROUTES, RULES_VERSION, SLOTS, STARTER_KEYS, TEMPLATES, TIERS,
 )
+from . import rulings
 
 SCHEMA_VERSION = 1
 TIMEZONE = "America/New_York"
@@ -188,7 +189,7 @@ def initial_state(now=None):
         "growth_units": 0, "training_xp": 0, "supplies": 4, "supply_progress": 0, "supply_debt": 0,
         "strain": 0, "wound": {"remaining": 0, "source": None},
         "inventory": [], "equipped": dict.fromkeys(SLOTS), "heirloom_id": None,
-        "activities": [], "activity_examples": [], "activity_categories": [],
+        "activities": [], "activity_examples": [], "activity_categories": [], "ruling_log": [],
         "commitments": [], "settlements": [], "settled_through": None,
         "strain_events": [], "expedition": None, "expeditions": [], "history": [], "losses": [],
         "materials": dict.fromkeys(RARITIES, 0), "rewards": [],
@@ -355,7 +356,13 @@ def _record_activity(state, command, instant, *, reviewed=False):
     }
     if reviewed:
         activity["reviewed_batch"] = True
-    return _save_activity(state, instant, previous, activity)
+    result = _save_activity(state, instant, previous, activity)
+    saved = result["activity"]
+    if previous:
+        rulings.record_revision(state, instant, saved, previous, command)
+    else:
+        rulings.record_initial(state, instant, saved, command)
+    return result
 
 
 def _record_activities(state, command, instant):
@@ -368,11 +375,15 @@ def _record_activities(state, command, instant):
             raise ValueError("Each reviewed activity must be an object.")
         text = _one_activity_line(row.get("text"))
         template_id = row.get("template_id")
-        result = _record_activity(
-            state, {"text": text, "template_id": OTHER_ACTIVITY if template_id is None else template_id,
-                    "tier": row.get("tier")},
-            instant, reviewed=True,
-        )
+        payload = {
+            "text": text, "template_id": OTHER_ACTIVITY if template_id is None else template_id,
+            "tier": row.get("tier"), "actor": command.get("actor", "api"),
+        }
+        if "status" in row:
+            payload["status"] = row.get("status")
+        if "proposal" in row:
+            payload["proposal"] = row.get("proposal")
+        result = _record_activity(state, payload, instant, reviewed=True)
         activity = result["activity"]
         _maybe_save_activity_example(state, row, activity)
         activities.append(activity)
@@ -400,7 +411,9 @@ def _resolve_activity(state, command, instant):
                 "interpretation_status": status, "interpreted_at": instant.isoformat(),
                 "interpretation_revision": previous.get("interpretation_revision", 0) + 1}
     _maybe_save_activity_example(state, command, activity)
-    return _save_activity(state, instant, previous, activity)
+    result = _save_activity(state, instant, previous, activity)
+    rulings.record_revision(state, instant, result["activity"], previous, command)
+    return result
 
 
 def _save_activity(state, instant, previous, activity):
@@ -1087,6 +1100,7 @@ def apply_command(state, command, now=None):
     if not isinstance(command, dict) or not isinstance(command.get("type"), str):
         raise ValueError("Provide a command type.")
     state = deepcopy(state)
+    rulings.ensure_ruling_log(state)
     instant = _clock(now, state["settings"]["timezone"])
     kind = command["type"]
     handlers = {"record_activity": _record_activity, "record_activities": _record_activities,
@@ -1167,6 +1181,7 @@ def view_state(state, now=None):
     state = deepcopy(state)
     state.setdefault("activity_examples", [])
     state.setdefault("activity_categories", [])
+    rulings.ensure_ruling_log(state)
     timezone = state["settings"]["timezone"]
     instant = _clock(now, timezone)
     _expire_days(state, instant)
@@ -1210,7 +1225,7 @@ def validate_state(state):
         baseline = initial_state(state["created_at"])
         _clock(state["last_updated_at"])
         for key, value in baseline.items():
-            if key in ("activity_examples", "activity_categories") and key not in state:
+            if key in ("activity_examples", "activity_categories", "ruling_log") and key not in state:
                 continue
             require(key in state and (value is None or type(state[key]) is type(value)))
         for key in ("schema_version", "content_version", "rules_version"):
@@ -1295,6 +1310,8 @@ def validate_state(state):
             else:
                 require(row["xp"] == 0 and not row["allocation"])
             _clock(row["occurred_at"])
+        if "ruling_log" in state:
+            rulings.validate_log(state, identifiers)
         training = sum(row["xp"] for row in state["activities"])
         require(training == state["training_xp"] and training % SUPPLY_COST == state["supply_progress"])
         for attr in ATTRIBUTES:

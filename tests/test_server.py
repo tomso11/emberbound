@@ -111,6 +111,16 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(second[2]["state"]["training_xp"], 35)
         self.assertEqual(self.request("POST", "/api/command", {**command, "tier": "small"})[0], 409)
 
+        log_status, log_headers, ruling_log = self.request("GET", "/api/ruling-log")
+        self.assertEqual(log_status, 200)
+        self.assertEqual(ruling_log["format"], "emberbound-ruling-log")
+        self.assertEqual(ruling_log["entry_count"], 1)
+        self.assertTrue(log_headers["Content-Disposition"].startswith("attachment;"))
+        csv_status, csv_headers, csv_body = self.request("GET", "/api/ruling-log.csv")
+        self.assertEqual(csv_status, 200)
+        self.assertIn("text/csv", csv_headers["Content-Type"])
+        self.assertIn(b"proposal_source", csv_body if isinstance(csv_body, bytes) else csv_body.encode())
+
         restored = self.request("POST", "/api/restore", {"backup": backup})
         self.assertEqual(restored[0], 200)
         self.assertEqual(restored[2]["state"]["training_xp"], 0)

@@ -11,7 +11,7 @@ import tempfile
 from threading import RLock
 from uuid import uuid4
 
-from . import engine
+from . import engine, rulings
 
 SAVE_FORMAT = "emberbound-save"
 SAVE_VERSION = 1
@@ -124,6 +124,7 @@ def _report_command(envelope, source, allow_source_override):
         "text": text,
         "occurred_at": occurred_at,
         "status": status,
+        "actor": "import",
     }
     # Preserve original envelopes for audit but give the engine only its known fields.
     for key in ("template_id", "tier", "commitment_id"):
@@ -159,6 +160,10 @@ class Storage:
                     db.execute(f"PRAGMA user_version = {SAVE_VERSION}")
                 elif version != SAVE_VERSION:
                     raise ValueError(f"Unsupported save database version {version}.")
+                else:
+                    state = json.loads(db.execute("SELECT state FROM save WHERE id = 1").fetchone()[0])
+                    if rulings.ensure_ruling_log(state):
+                        db.execute("UPDATE save SET state = ? WHERE id = 1", (encode(state),))
 
     @contextmanager
     def _connect(self):
@@ -245,6 +250,7 @@ class Storage:
         with self._lock:
             with self._transaction(write=True) as db:
                 state = self._state(db)
+                rulings.ensure_ruling_log(state)
                 previous = db.execute("SELECT * FROM commands WHERE id = ?", (command_id,)).fetchone()
                 if previous is not None:
                     if previous["payload"] != payload_json:
@@ -283,6 +289,7 @@ class Storage:
             with self._lock:
                 with self._transaction(write=True) as db:
                     state = self._state(db)
+                    rulings.ensure_ruling_log(state)
                     previous = db.execute("SELECT cursor FROM imports WHERE source = ?", (source,)).fetchone()
                     current_cursor = previous["cursor"] if previous else None
                     replay = "expected_cursor" in payload and expected_cursor != current_cursor
@@ -364,7 +371,9 @@ class Storage:
         return state, outcome
 
     def _export(self, db, now):
-        snapshot = {"state": self._state(db)}
+        state = self._state(db)
+        rulings.ensure_ruling_log(state)
+        snapshot = {"state": state}
         for table, columns in LEDGERS.items():
             rows = db.execute(f"SELECT * FROM {table} ORDER BY {LEDGER_KEYS[table]}")
             snapshot[table] = [
@@ -382,6 +391,17 @@ class Storage:
     def export(self, now=None):
         with self._transaction() as db:
             return self._export(db, _timestamp(now))
+
+    def export_ruling_log(self, now=None, fmt="json"):
+        now = _timestamp(now)
+        with self._transaction() as db:
+            state = self._state(db)
+            rulings.ensure_ruling_log(state)
+        if fmt == "csv":
+            return rulings.export_csv(state, now)
+        if fmt != "json":
+            raise ValueError("Export the ruling log as JSON or CSV.")
+        return rulings.export_document(state, now)
 
     def _save_backup(self, db, now, *, before_restore=False):
         self.backup_dir.mkdir(mode=0o700, exist_ok=True)
@@ -467,6 +487,7 @@ class Storage:
         if not isinstance(snapshot, dict) or set(snapshot) != {"state", *LEDGERS}:
             raise ValueError("The backup is missing required ledgers.")
         engine.validate_state(snapshot["state"])
+        rulings.ensure_ruling_log(snapshot["state"])
         for table, columns in LEDGERS.items():
             rows = snapshot[table]
             if not isinstance(rows, list) or any(not isinstance(row, dict) or set(row) != set(columns) for row in rows):
