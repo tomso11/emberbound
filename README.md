@@ -70,7 +70,7 @@ This prototype contains one region (Mosswake). Try a disposable save before rely
 
 ## First trip
 
-1. In **Today**, enter your daily activities, one per line. Preview them, adjust category and effort, then save the whole batch. Unmatched (`Other`) activities and rows without an effort tier earn no XP until reviewed. Use **Other activity review** to add a category or reassign a saved activity.
+1. In **Today**, enter your daily activities, one per line. Preview them, adjust category and effort, then save the whole batch. Unmatched (`Other`) activities and rows without an effort tier earn no XP until reviewed. Use **Other activity review** to add a category or reassign a saved activity. **Chronicle** keeps a ruling log of what was proposed versus what you confirmed, and you can change category, effort, or status later — including marking a miss.
 2. In **Hero** and **Hearth**, inspect attributes and gear. Choose an **heirloom** before departure — only carried gear other than the heirloom can be lost in a rout.
 3. In **Expedition**, compare routes and depart. Each node costs one supply. Four starter supplies cover the trip to camp, and the default daily allowance is two nodes. Encounters resolve automatically with full replays.
 4. **Camp** banks field rewards. Complete the six-node route to restore the beacon. Each additional 40 Training XP funds another node, and you can repeat the region.
@@ -81,7 +81,7 @@ Only explicitly confirmed misses add Strain. A game day ends at 4 a.m. New York 
 
 ## Activity classification
 
-Local rules work offline without any API key. Add your own labeled examples under **Classification examples**, or save reviewed labels from any activity row so exact matches inform future local previews.
+Local rules work offline without any API key. Add your own labeled examples under **Classification examples**, or save reviewed labels from any activity row so exact matches inform future local previews. Preview suggestions stay reviewable; saving records the proposal and your ruling in the save. Export that log from **Chronicle** as JSON or CSV when you want to evaluate or improve the classifier.
 
 For LLM-assisted classification, configure provider keys in the server environment:
 
@@ -127,6 +127,7 @@ python3 cloud/smoke.py
 ```
 
 - **`emberbound/engine.py`** — Game rules, activity XP, commitments, and seeded encounters
+- **`emberbound/rulings.py`** — Append-only proposed-versus-ruled activity log and classifier export
 - **`emberbound/storage.py`** & **`emberbound/cloud_save.py`** — Local SQLite and D1 versioned saves
 - **`emberbound/server.py`** & **`emberbound/cloud_api.py`** — Local loopback HTTP server and Cloudflare Worker handler
 - **`web/`** — Vanilla JavaScript UI and Mosswake art assets

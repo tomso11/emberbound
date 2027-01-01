@@ -33,6 +33,8 @@ Run `python3 cloud/smoke.py` with Node 22 and `uv` to repeat the check on local 
 
 Before cutover, pause local writes and export from **Chronicle**. Keep that export in a private location. Test a synthetic restore in the deployed staging environment before using the personal export. Then sign in to the hosted app, use **Chronicle → Restore**, and export the hosted save again. Each export has its own timestamp and checksum. Compare the decoded `snapshot` objects privately and check the activity and commitment counts on both devices. The restore verifies the backup checksum, rules, ledger, and SQLite integrity before publishing the replacement.
 
+The hosted D1 database still stores one compressed SQLite snapshot; the ruling log lives inside that save, so no new D1 table or SQL migration is required. After this Worker version is deployed, opening an existing save backfills unknown proposals for activities recorded before the log existed. The next successful write publishes that backfill. Chronicle exports and restores keep the log with the rest of the snapshot. Older backups without `ruling_log` remain restorable.
+
 Use the online save for subsequent writes after verification. A local save is a separate database, so parallel local writes will diverge. Keep periodic private Chronicle exports for independent recovery. Cloudflare D1 Time Travel also permits point-in-time replay within seven days on Free. Coordinate any database-level rollback with every device and reload the app afterward. [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
 
 ## Free-tier limits

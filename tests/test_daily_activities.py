@@ -74,6 +74,7 @@ class DailyActivityTests(unittest.TestCase):
         backup = self.store.export(NOW)
         del backup["snapshot"]["state"]["activity_examples"]
         del backup["snapshot"]["state"]["activity_categories"]
+        backup["snapshot"]["state"].pop("ruling_log", None)
         del backup["sha256"]
         backup["sha256"] = sha256(encode(backup).encode()).hexdigest()
         restored = self.store.restore(backup, NOW)

@@ -153,6 +153,14 @@ class RequestHandler(BaseHTTPRequestHandler):
         elif path == "/api/export":
             backup = storage.export()
             self._json(200, backup, attachment=f"emberbound-{backup['exported_at'][:10]}.json")
+        elif path == "/api/ruling-log":
+            document = storage.export_ruling_log()
+            self._json(200, document, attachment=f"emberbound-ruling-log-{document['exported_at'][:10]}.json")
+        elif path == "/api/ruling-log.csv":
+            exported_at = storage.export_ruling_log()["exported_at"]
+            body = storage.export_ruling_log(fmt="csv").encode("utf-8")
+            self._send(200, body, "text/csv; charset=utf-8",
+                       attachment=f"emberbound-ruling-log-{exported_at[:10]}.csv")
         else:
             self._static(path)
 

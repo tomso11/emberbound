@@ -9,7 +9,7 @@ CLOUD = Path(__file__).resolve().parent
 ROOT = CLOUD.parent
 MODULES = (
     "__init__.py", "classifier.py", "cloud_access.py", "cloud_api.py", "cloud_save.py",
-    "commitments.py", "content.py", "engine.py", "http_input.py", "storage.py",
+    "commitments.py", "content.py", "engine.py", "http_input.py", "rulings.py", "storage.py",
 )
 WEB_FILES = ("index.html", "app.js", "styles.css")
 ASSET_SUFFIXES = {".avif", ".gif", ".ico", ".jpg", ".jpeg", ".png", ".svg", ".webp", ".woff", ".woff2"}
