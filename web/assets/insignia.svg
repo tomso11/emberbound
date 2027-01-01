@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 288 96">
+  <!-- Brass inlays for dark backgrounds. All symbols share a 36-unit grid. -->
+  <symbol id="sun" viewBox="0 0 36 36" stroke="none" fill="#f4bd65">
+    <path d="M18 1l2.1 6-2.1 3-2.1-3zM9.5 4.5l4 4.4-.6 2.7-2.6-1.2zm17 0-.8 5.9-2.6 1.2-.6-2.7zM2 11l6.6 1.2 1.5 3.5-3.7-.1zm32 0-4.4 4.6-3.7.1 1.5-3.5zM.5 19.5l5-1.8 2.7 1.8-2.7 1.1zm35 0-5 1.1-2.7-1.1 2.7-1.8z"/>
+    <path fill="#ffe8ad" d="M18 1v9l-2.1-3zM2 11l8.1 4.7-3.7-.1zm32 0-8.1 4.7 1.5-3.5zM9.5 21a8.5 9 0 0 1 17 0z"/>
+    <path fill="#e6973c" d="M12 21a6 6.6 0 0 1 12 0z"/>
+    <path d="M12 21a6 6.6 0 0 1 10-4.9 9 9 0 0 0-6 4.9zM1 23h34l-4.5 2.3H5.7zm5 4.3h24l-4.2 2H10z"/>
+    <path fill="#bd773c" d="M11.5 31H25l-7 2.5z"/>
+  </symbol>
+
+  <symbol id="hero" viewBox="0 0 36 36" stroke="none" fill="#f4bd65">
+    <path fill="#c28041" d="M16 8q-1-5-5-4l1-3q5-1 7 6z"/>
+    <path fill="#ffdf96" d="M17 7q-1-4-6-3l1-3q5 1 5 6zM19 7q1-6 8-5-2 5-8 5Z"/>
+    <path fill="#392018" stroke="#b36a34" stroke-width="1.8" d="M7 15Q3 29 19 31q13-1 11-14z"/>
+    <path d="M3 22C3 10 10 6 18 6c9 0 16 5 15 15-7-6-15-9-30 1Z"/>
+    <path fill="#b66d34" d="M3 22c2-6 7-9 13-10L12 9l5-2 4 3 3-3c6 2 9 7 9 14-7-6-15-9-30 1Z"/>
+    <path fill="#ffe8ad" d="M3 22C4 13 10 6 18 6q-7 3-9 9zm4-3 4-6 2 2q-3 1-6 4zm7-7 3-4 3 3-3 2zm7 1 3-4 3 4-3 1z"/>
+    <path fill="#fff1b9" d="M13 18.5q4-1 3 5-1 2-3 .5-2-4 0-5.5zm11-.7q3-1 3 4-1 2-3 1-2-4 0-5z"/>
+    <path fill="#c28041" d="M10 25Q4 24 1 30l4-.6-.5 4L12 29l8 5 9-5 3-7-10 6z"/>
+    <path d="M5 22q13 6 27 0l-4 5-8 4-12-4z"/>
+    <path fill="#ffe8ad" d="M5 22q13 6 27 0l-12 6z"/>
+  </symbol>
+
+  <symbol id="compass" viewBox="0 0 36 36" stroke="none" fill="#f4bd65">
+    <circle cx="18" cy="18" r="12.8" fill="none" stroke="#cc8b43" stroke-width="3"/>
+    <path fill="#ffdf96" d="M4 18A14 14 0 0 1 18 4v2.4A11.6 11.6 0 0 0 6.4 18z"/>
+    <path d="M10.7 10.7 18 14l7.3-3.3L22 18l3.3 7.3L18 22l-7.3 3.3L14 18z"/>
+    <path fill="#ffe8ad" stroke="#392018" stroke-width="1" d="m18 0 4 14 14 4-14 4-4 14-4-14-14-4 14-4Z"/>
+    <path fill="#bd773c" d="m18 2 3.5 12.5L18 18zm16 16-12.5 3.5L18 18zM18 34l-3.5-12.5L18 18zM2 18l12.5-3.5L18 18z"/>
+    <path fill="#532a19" d="m18 13.6 4.4 4.4-4.4 4.4-4.4-4.4z"/>
+    <path d="m18 16.3 1.7 1.7-1.7 1.7-1.7-1.7z"/>
+  </symbol>
+
+  <symbol id="hearth" viewBox="0 0 36 36" stroke="none" fill="#f4bd65">
+    <path fill="#dc8030" d="M15 23Q5 21 9 9q.5 4 4 4C10 8 20 6 17 0q9 6 6 14 4-1 3-6c5 8 2 14-5 15Z"/>
+    <path d="M16 23q-6-2-5-8l4 2C13 9 21 10 17 0q6 7 3 12l2 5 4-3q0 7-5 9z"/>
+    <path fill="#fff1b9" d="M19 12c-1 4-7 7-1 11 5-2 3-6 1-11ZM4 10 2 6l4 2zm25-6 2-3-1 5z"/>
+    <path fill="#b66d34" d="m4 29 24-9 4 6-25 8z"/>
+    <path d="m4 29 24-9 1.5 2-23 9z"/>
+    <ellipse cx="30" cy="23" rx="3.2" ry="3.6"/>
+    <path fill="#b66d34" stroke="#392018" stroke-width="1.5" d="m5 19 26 9-2 7L3 26z"/>
+    <path d="m5 20 25 8-2 2L4 22z"/>
+    <ellipse cx="5.5" cy="23" rx="3.3" ry="3.6" fill="#ffe8ad"/>
+    <ellipse cx="5.5" cy="23" rx="1.5" ry="1.8" fill="#a35d2c"/>
+    <ellipse cx="29.5" cy="31" rx="3.4" ry="3.7" fill="#ffe8ad"/>
+    <ellipse cx="29.5" cy="31" rx="1.6" ry="1.9" fill="#a35d2c"/>
+  </symbol>
+
+  <symbol id="book" viewBox="0 0 36 36" stroke="none" fill="#f4bd65">
+    <path fill="#bd773c" d="M4 8q0-4 4-4l23-3v29L8 34q-4 0-4-4z"/>
+    <path fill="#ffe8ad" d="M7 8q0-2 2-2l21-3v5zM8 28l22-4v5L8 32q-4-2 0-4z"/>
+    <path d="M4 8h27v17L8 29q-4 0-4 3z"/>
+    <path fill="#85461f" d="M8 7 32 3v22L8 29q-4 0-4 3V10q0-3 4-3z"/>
+    <path d="M8 7 32 3v21L8 28q-3 0-4 3V10q0-3 4-3z"/>
+    <path fill="#925126" d="m11 8 18-3v17l-18 3zM8 29l2-3V7l-2 .2z"/>
+    <path fill="#ffe8ad" d="M4 11q0-4 4-4l24-4-1 2L8 9q-3 0-4 2zm0 7v-3l4-1v3zm0 7v-3l4-1v3zM21 8q5 6 2 8l3-1q-1 5-6 6-6 0-5-7l3 2q-1-3 3-8z"/>
+    <path fill="#c46e2e" d="m14 28 6-1v9l-3-3-3 3z"/>
+  </symbol>
+
+  <symbol id="quill" viewBox="0 0 36 36" stroke="none" fill="#f4bd65">
+    <path d="M8 24Q7 15 12 10l1 4 2-7Q21 1 34 1q0 7-4 12l-7 2 4 1q-4 7-15 8Z"/>
+    <path fill="#bd773c" d="M10 24Q29 10 34 1q0 7-4 12l-7 2 4 1q-4 7-15 8Z"/>
+    <path fill="#ffe8ad" d="M8 24Q7 15 12 10l1 4 2-7Q21 1 34 1 17 6 8 24zm9-4 5-5-1 3Z"/>
+    <path fill="#392018" d="M7 24Q15 11 29 6 17 14 13 25Z"/>
+    <path fill="#ffe8ad" d="M1 35Q9 18 27 8 11 22 5 34Z"/>
+  </symbol>
+
+  <symbol id="scroll" viewBox="0 0 36 36" stroke="none" fill="#f4bd65">
+    <path fill="#bd773c" d="M5 13C1 9 4 3 9 3h20q5 1 4 9h-7L18 30H6z"/>
+    <path fill="#ffe8ad" d="M10 3h19q-4 0-4 6l-2 16H7L9 9Q10 3 6 4Z"/>
+    <path d="M7 25q2 7 11-22h11q-4 0-4 6l-2 16z"/>
+    <path fill="#a35d2c" d="M12 9h10l-.2 2h-10zm-.5 5h9l-.3 2h-9zm-.7 5h5l-.3 2h-5z"/>
+    <path fill="#bd773c" d="M6 32q-5 0-4-9h19l2 9z"/>
+    <path fill="#ffe8ad" d="M2 23h19l1 4H5q0 3 2 5-5 0-5-9z"/>
+    <path fill="#d67e32" stroke="#522a19" stroke-width="1.5" d="m20 24-4 11 6-3 3 3 2-11z"/>
+    <path fill="#ab5426" stroke="#522a19" stroke-width="1.5" d="m25 15 3 2 3 1 .5 3 1 3-3 2-2 3-3-.8-3 .2-1.5-3-2-2 .8-3 1-3 3-.4z"/>
+    <path fill="#ffe8ad" d="m25 17 3.5 5-4.5 5-3-5z"/>
+  </symbol>
+
+  <symbol id="trail" viewBox="0 0 36 36" stroke="none" fill="#f4bd65">
+    <path fill="#bd773c" d="M0 25 13 4l7 11 5-7 11 17Z"/>
+    <path d="M0 25 13 4l-3 17 6-4-3 8zm14 0L25 8l-2 12 4-2-2 7z"/>
+    <path fill="#ffe8ad" d="m5 17 8-13 6 10-4-1-2 3-2-3zm15-1 5-8 6 10-6-4-1 3zM20 22Q4 25 16 28q8 2-8 7h12q11-5 0-8-9-2 0-5zm8-16 2-1 1-3 1 3 3 1-3 1-1 3-1-3z"/>
+  </symbol>
+  <symbol id="satchel" viewBox="0 0 36 36" stroke="none" fill="#f4bd65">
+    <path fill="none" stroke="#bd773c" stroke-width="3" d="M12 9V7q0-4 6-4t6 4v2"/>
+    <path fill="#b66d34" d="M4 9h28l2 20-4 4H6l-4-4Z"/>
+    <path d="M5 15h26l-1 14-3 1H9l-3-1z"/>
+    <path fill="#85461f" d="M6 10h24v10l-12 5-12-5z"/>
+    <path d="M5 7h26l3 3-2 7-14 5-14-5-2-7z"/>
+    <path fill="#ffe8ad" d="M5 7h26l3 3H6l-2 7-2-7zM24 21l4-2v9h-4zM8 19l4 2v7H8z"/>
+    <path fill="#85461f" d="M14 7h8v17l-4 3-4-3z"/>
+    <path fill="#ffe8ad" d="m18 15 5 5-5 5-5-5Z"/>
+    <path fill="#b66d34" d="m18 18 2 2-2 2-2-2z"/>
+  </symbol>
+  <symbol id="stars" viewBox="0 0 36 36" stroke="none" fill="#f4bd65">
+    <path fill="none" stroke="#bd773c" stroke-width="1.7" d="m6 10 17-5 7 15-14 9-10-19"/>
+    <path d="m6 3 2 5 5 2-5 2-2 5-2-5-4-2 4-2zm17-3 1.5 3.5L28 5l-3.5 1.5L23 10l-1.5-3.5L18 5l3.5-1.5zm7 13 2 5 4 2-4 2-2 5-2-5-5-2 5-2zM16 23l2 4 4 2-4 2-2 5-2-5-5-2 5-2z"/>
+    <path fill="#fff0ba" d="m17 9 2.5 6L25 17l-5.5 2L17 25l-2-6-6-2 6-2Z"/>
+  </symbol>
+  <symbol id="crystal" viewBox="0 0 36 36" stroke="none" fill="#f4bd65">
+    <path fill="#bb7033" d="M1 11 7 4h7l4 4 4-4h7l6 7-2 9-15 13L3 20z"/>
+    <path d="M1 11 7 4h7l4 4 4-4h7l6 7-7 6H8Z"/>
+    <path fill="#fff0ba" d="m1 11 6-7h7l4 4-9 2-4 5zm17-3 4-4h7l-5 6z"/>
+    <path fill="#a45525" d="m18 8 6 2 4 7-10 16-10-16 6-7Z"/>
+    <path d="M8 17h20L18 33z"/>
+    <path fill="#ffe8ad" d="M8 17h10v16Z"/>
+  </symbol>
+  <symbol id="light" viewBox="0 0 36 36" stroke="none" fill="#f4bd65">
+    <path fill="none" stroke="#cc8b43" stroke-width="2.5" d="M14 9V6a4 4 0 0 1 8 0v3"/>
+    <path fill="#b66d34" d="m5 14 7-6h12l7 6-3 15 2 5H6l2-5z"/>
+    <path fill="#592e1c" d="m9 15 2 13h14l2-13z"/>
+    <path d="m4 14 9-7h10l9 7zm4 15h20l2 3H6zm5-6 5-7 5 7-5 6z"/>
+    <path fill="#fff0ba" d="m13 7 6 1-8 6H4zm3 17 2-4 2 4-2 4zM1 17l5 3-5 1zm34 0-5 3 5 1zM6 3l4 5-4-1zm24 0-4 5 4-1z"/>
+  </symbol>
+
+  <!-- Opening the sprite as an image shows the complete set in the brand book. -->
+  <use href="#sun" x="6" y="6" width="36" height="36"/>
+  <use href="#hero" x="54" y="6" width="36" height="36"/>
+  <use href="#compass" x="102" y="6" width="36" height="36"/>
+  <use href="#hearth" x="150" y="6" width="36" height="36"/>
+  <use href="#book" x="198" y="6" width="36" height="36"/>
+  <use href="#quill" x="246" y="6" width="36" height="36"/>
+  <use href="#scroll" x="6" y="54" width="36" height="36"/>
+  <use href="#trail" x="54" y="54" width="36" height="36"/>
+  <use href="#satchel" x="102" y="54" width="36" height="36"/>
+  <use href="#stars" x="150" y="54" width="36" height="36"/>
+  <use href="#crystal" x="198" y="54" width="36" height="36"/>
+  <use href="#light" x="246" y="54" width="36" height="36"/>
+</svg>

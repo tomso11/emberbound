@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 84">
+  <defs>
+    <linearGradient id="blaze" x2=".25" y2="1">
+      <stop stop-color="#fff4ac"/><stop offset=".38" stop-color="#ffbc3e"/><stop offset=".72" stop-color="#ff7417"/><stop offset="1" stop-color="#b92f13"/>
+    </linearGradient>
+    <linearGradient id="brass" x2=".4" y2="1">
+      <stop stop-color="#995428"/><stop offset=".65" stop-color="#ffdc8b"/><stop offset="1" stop-color="#ac6125"/>
+    </linearGradient>
+    <g id="bough" fill="url(#brass)">
+      <path d="M57 78Q21 70 17 38 26 68 57 75Z"/>
+      <path d="M18 44Q8 38 10 22q8 6 8 22m4 11Q13 54 4 42q11 1 18 13m9 12Q20 68 9 56q15 2 22 11m15 7Q34 81 21 70q14-1 25 4"/>
+      <path d="M21 48q-2-14 8-19 0 12-8 19m9 14q-8-9 0-20 4 10 0 20m11 8q-8-4-6-14l7 8z"/>
+      <path d="m36 12 1.7 6.3L43 20l-5.3 1.7L36 28l-1.7-6.3L29 20l5.3-1.7Z"/>
+    </g>
+  </defs>
+  <use href="#bough"/><use href="#bough" transform="translate(128) scale(-1 1)"/>
+  <path fill="url(#blaze)" stroke="#ffb340" stroke-width="1.4" d="M63 71C45 65 35 54 42 33q2 7 9 9C44 25 68 18 60 2c9 5 19 19 13 33q11-4 9-14c14 23 9 39-19 50Z"/>
+  <path fill="#ffda5e" d="M60 67Q40 56 46 45l9 6c-5-14 14-23 12-35 9 17-8 22 5 31l10-9q4 22-22 29Z"/>
+  <path fill="#fff6b5" d="M63 66Q44 58 64 35q-1 8 6 14l6-4q0 14-13 21Z"/>
+  <path fill="#8b3518" d="m64 47 5 9-5 7-5-7z"/>
+  <path fill="#fff0ac" d="m52 9-4 12q-4-7 4-12m31 4-5 7q-3-5 5-7M64 73l4 5-4 5-4-5z"/>
+</svg>

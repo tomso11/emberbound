@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="180" height="180">
+  <!-- Nine-slice border. Keep leaves clear of the 40-unit stretch in the middle. -->
+  <defs>
+    <linearGradient id="metal" x2=".6" y2=".8">
+      <stop stop-color="#ffdf94"/><stop offset=".24" stop-color="#bd7731"/><stop offset=".48" stop-color="#ffde88"/><stop offset="1" stop-color="#ac6d36"/>
+    </linearGradient>
+    <g id="corner">
+      <path d="M2 64V13L13 2h51l-9 6H21L8 21v34z" fill="#512f1b"/>
+      <path d="M1 65V12L12 1h53l-9 3H14L4 14v42z" fill="url(#metal)"/>
+      <path fill="none" stroke="#f4ba61" stroke-width="1.4" d="M8 69V24Q8 8 24 8h45"/>
+      <path fill="url(#metal)" d="M9 53q4-36 44-44Q18 24 9 53M12 45q0-18 8-19-1 10-8 19m33-33q-18 0-19 8 10-1 19-8M17 36q6-11 20-14-9 0-20 14M9 68q0-15 9-24-1 15-9 24M68 9q-15 0-24 9 15-1 24-9"/>
+      <path d="M6 6l10 3 7 14-14-7z" fill="url(#metal)" stroke="#44200c" stroke-width="1.5"/>
+      <path d="m10 10 5 1 5 9-9-5z" fill="#a93612"/><path d="m10 10 5 1 5 9z" fill="#ff9430"/>
+      <path fill="#ffda7c" d="m28 22 1.7 4.3L34 28l-4.3 1.7L28 34l-1.7-4.3L22 28l4.3-1.7z"/>
+      <circle cx="8" cy="57" r="2.5" fill="#ffd685"/><circle cx="57" cy="8" r="2.5" fill="#ffd685"/>
+    </g>
+  </defs>
+  <rect x="1" y="1" width="178" height="178" rx="12" fill="none" stroke="#c08b4a" stroke-width="2"/>
+  <rect x="8" y="8" width="164" height="164" rx="12" fill="none" stroke="#f3c274" stroke-opacity=".7"/>
+  <use href="#corner"/><use href="#corner" transform="translate(180) scale(-1 1)"/>
+  <use href="#corner" transform="translate(0 180) scale(1 -1)"/><use href="#corner" transform="translate(180 180) scale(-1)"/>
+</svg>
